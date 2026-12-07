@@ -211,6 +211,35 @@ HomeNight.Setup(world.Home)
 HomeNight.Reset(true)
 Ambient.Init()
 
+-- Card pictures for the incident database (client ViewportFrames): every anomaly's true
+-- form, untagged so no client effect touches the copies.
+do
+	local old = GM:FindFirstChild("CardModels")
+	if old then
+		old:Destroy()
+	end
+	local f = Instance.new("Folder")
+	f.Name = "CardModels"
+	for _, variant in HomeCatalog.Order do
+		local ok, m = pcall(FindModels.TrueForm, variant, CFrame.new(), f)
+		if ok and m then
+			m.Name = variant
+			for _, inst in { m, table.unpack(m:GetDescendants()) } do
+				for _, tag in inst:GetTags() do
+					inst:RemoveTag(tag)
+				end
+				if inst:IsA("BasePart") then
+					inst.Anchored = true
+					inst.CanCollide = false
+				elseif inst:IsA("Light") or inst:IsA("Sound") or inst:IsA("ParticleEmitter") then
+					inst:Destroy()
+				end
+			end
+		end
+	end
+	f.Parent = GM
+end
+
 local function repairCost(escaped): number
 	if not escaped or #escaped == 0 then
 		return 0

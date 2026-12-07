@@ -18,6 +18,7 @@ Status: ✅ fertig · 🔧 in Arbeit / offen · 💡 Idee · ⛔ ausgeschlossen 
 | Leben 07.12. | Müllberg aus gestapelten Säcken, Passanten, falsche Passanten, Mädchen auf der Schaukel, Startplatte ins Depot | ✅ (Build 24, Branch `ring-road`) |
 | Datenbank 07.12. | PC mit Incident-Datenbank (Depot + zuhause), Abenddämmerung im Depot, Heckschild neu | ✅ (Build 25, Branch `ring-road`) |
 | Verfolgung 07.12. | Zusammenbruch mit Verfolgung oder Blackout, Jumpscare, Wiederbeleben, Aufwachen im Depot, 3 Verwarnungen = Game over, Einsteigen mit Countdown, Verfolgerkamera für alle, gelbe Lichter, Scanner mit 3 Ladungen und Umriss, Musik | ✅ (Build 26, Branch `ring-road`) |
+| Karten 07.12. | Hausnummern 1–10 in Fahrtrichtung, PC-Datenbank als blätterbare Anomalie-Karten (Controller), Flutlichtmasten in der Deponie | ✅ (Build 27/28, Branch `ring-road`) |
 
 ## Als Nächstes (Vorschlag, Reihenfolge offen)
 

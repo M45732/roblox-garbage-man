@@ -62,18 +62,18 @@ Die Fenster-Anomalie verrät die Art der Anomalie im Müll vor dem Haus. Vernage
 
 | Stopp | Nr. | Fund | Fenster |
 |---|---|---|---|
-| 1 | 3 | normaler Sack | Sofa, Licht an |
+| 1 | 1 | normaler Sack | Sofa, Licht an |
 | 2 | Spielplatz | normaler Sack in der Tonne am Tor | – |
-| 3 | 5 | Sack mit wanderndem Schatten (Spectral) | Gestalt hinter Jalousien |
-| 4 | 7 | normaler Sack in der Tonne | dunkel |
-| 5 | 9 | Tonne piept wie der Rückfahrwarner (Electronic) | Licht blinkt im Piep-Takt |
-| 6 | 11 | Sack bleibt trotzdem in der Tonne (Duplicate) | Zwillinge |
-| 7 | 12 | normaler Sack | Fernsehlicht |
-| 8 | 10 | normaler Sack in der Tonne | vernagelt |
+| 3 | 2 | Sack mit wanderndem Schatten (Spectral) | Gestalt hinter Jalousien |
+| 4 | 3 | normaler Sack in der Tonne | dunkel |
+| 5 | 4 | Tonne piept wie der Rückfahrwarner (Electronic) | Licht blinkt im Piep-Takt |
+| 6 | 5 | Sack bleibt trotzdem in der Tonne (Duplicate) | Zwillinge |
+| 7 | 6 | normaler Sack | Fernsehlicht |
+| 8 | 7 | normaler Sack in der Tonne | vernagelt |
 | 9 | Hollow Towers | normaler Sack in der Tonne am Bordstein (+ Säcke im 1. und 3. Stock) | – |
 | 10 | 8 | eiskalter Sack (Spectral) | blasse Gestalt starrt |
-| 11 | 6 | normaler Sack | Küche |
-| 12 | 4 | Funkrauschen aus der Tonne (Electronic) | Fernseher mit Rauschen |
+| 11 | 9 | normaler Sack | Küche |
+| 12 | 10 | Funkrauschen aus der Tonne (Electronic) | Fernseher mit Rauschen |
 
 Eine verdichtete Anomalie verfälscht die Hausnummer des nächsten Stopps zu „13“. Beim letzten Stopp trifft es das Hallenschild („BAY 13“). Lohn: 60 $ Basis, +8 $ pro richtiger Entscheidung, −6 $ pro Fehlalarm, −15 $ pro verdichteter Anomalie.
 
@@ -92,18 +92,18 @@ Der **SUPPLY COUNTER** links im Depot ist nur in der Depot-Phase geöffnet. Jede
 
 | Stopp | Nr. | Fund | Fenster |
 |---|---|---|---|
-| 1 | 3 | doppelt schwerer Sack (Duplicate), Träger läuft langsam | Zwillinge hinten im Raum |
+| 1 | 1 | doppelt schwerer Sack (Duplicate), Träger läuft langsam | Zwillinge hinten im Raum |
 | 2 | Spielplatz | Sack bleibt trotzdem in der Tonne (Duplicate) | – |
-| 3 | 5 | grün glühender Sack (Radioactive) | grünes Licht |
-| 4 | 7 | Quietsch-Sack in der Tonne (harmlos, Köder) | Jalousien, Licht an |
-| 5 | 9 | eiskalter Sack (Spectral) | nur die Fensterecken vereist |
-| 6 | 11 | Funkrauschen aus der Tonne (Electronic) | Fernseher mit Rauschen |
-| 7 | 12 | normaler Sack | vernagelt |
-| 8 | 10 | Sack mit wanderndem Schatten (Spectral) | blasse Gestalt starrt |
+| 3 | 2 | grün glühender Sack (Radioactive) | grünes Licht |
+| 4 | 3 | Quietsch-Sack in der Tonne (harmlos, Köder) | Jalousien, Licht an |
+| 5 | 4 | eiskalter Sack (Spectral) | nur die Fensterecken vereist |
+| 6 | 5 | Funkrauschen aus der Tonne (Electronic) | Fernseher mit Rauschen |
+| 7 | 6 | normaler Sack | vernagelt |
+| 8 | 7 | Sack mit wanderndem Schatten (Spectral) | blasse Gestalt starrt |
 | 9 | Hollow Towers | normaler Sack in der Tonne (+ 2. Stock normal, 3. Stock grün glühend) | – |
 | 10 | 8 | normaler Sack in der Tonne, Deckel klemmt | Fernsehlicht |
-| 11 | 6 | piepende Tonne (Electronic) | Licht blinkt jeden 2. Takt |
-| 12 | 4 | normaler Sack, aufgeweicht | Küche |
+| 11 | 9 | piepende Tonne (Electronic) | Licht blinkt jeden 2. Takt |
+| 12 | 10 | normaler Sack, aufgeweicht | Küche |
 
 Lohn: 70 $ Basis, +10 $ pro richtiger Entscheidung, −8 $ pro Fehlalarm, −20 $ pro verdichteter Anomalie. Danach: **Replay Day 2** oder **New run from Day 1**.
 
@@ -169,8 +169,8 @@ Nach dem Ausstempeln folgt ein kurzes Zwischenspiel („THAT NIGHT…“, 8–12
   - **Klemmender Deckel:** lange gedrückt halten („Pry open“), von innen klopft es.
   - **Aufgeweichter Sack** („Soggy bag — don't jump“): Man trägt ihn langsamer, und wer springt, zerreißt ihn und muss ihn neu aufheben.
 - **Pro Tag:**
-  - Day 1: Zusatz-Sack bei Nr. 5 (Vorgarten), Sack mit Beinen hinter Nr. 10, Säcke im Hochhaus (1. und 3. Stock).
-  - Day 2: klemmende Tonne mit Funkrauschen hinter Nr. 7, aufgeweichter Sack bei Nr. 11, Sack mit Beinen hinter Nr. 8, ein Sack am zweiten Mülleimer des Spielplatzes, Säcke im Hochhaus. Außerdem eine klemmende Tonne an Stopp 10 und ein aufgeweichter Sack an Stopp 12.
+  - Day 1: Zusatz-Sack bei Nr. 2 (Vorgarten), Sack mit Beinen hinter Nr. 7, Säcke im Hochhaus (1. und 3. Stock).
+  - Day 2: klemmende Tonne mit Funkrauschen hinter Nr. 3, aufgeweichter Sack bei Nr. 5, Sack mit Beinen hinter Nr. 8, ein Sack am zweiten Mülleimer des Spielplatzes, Säcke im Hochhaus. Außerdem eine klemmende Tonne an Stopp 10 und ein aufgeweichter Sack an Stopp 12.
 
 ## Fahren und Kartenrand
 
@@ -244,7 +244,7 @@ Nur in Studio gibt es zum Debuggen `ServerStorage.GMDebug` (BindableFunction). B
 
 - **Karte:** Hollow Lane ist ein Straßenquadrat mit abgerundeten Ecken um die Bag-Busters-Deponie (Mittellinie 192 × 192 Studs, Eckradius 30). Die Fahrbahn besteht aus 160 passgenauen Stücken ohne Spalten.
 - **12 Stopps:** drei Grundstücke pro Seite, im Uhrzeigersinn ab der Einfahrt.
-  - 10 Häuser mit unveränderten Hausnummern. Die Vorgärten sind länger als vorher (etwa 37 Studs).
+  - 10 Häuser. Seit Build 27 sind sie in Fahrtrichtung von 1 bis 10 durchnummeriert (vorher 3, 5, 7 … 12, 10 … 4 aus der alten geraden Straße). Die Vorgärten sind länger als vorher (etwa 37 Studs).
   - **Stopp 2 – Spielplatz** (Nordwest-Ecke): Der Sack steht in einer Tonne gleich hinter dem Tor; dazu zwei Mülleimer an Pfosten, an einem davon kann ein Extra liegen.
   - **Stopp 9 – Hochhaus „Hollow Towers“** (Südost-Ecke): eine Tonne am Bordstein, weitere Säcke auf den Treppenabsätzen.
   - Die Nordost- und die Südwest-Ecke sind kleine Wäldchen.
@@ -317,3 +317,13 @@ Nur Atmosphäre. Die Figuren sind keine Pickups, verfolgen niemanden und blockie
 - **Kamera:** In der Cab sehen alle den Truck von hinten, auch wer zu Fuß in der Ego-Perspektive spielt; beim Aussteigen geht es zurück.
 - **Truck:** Scheinwerfer heller und weiter (Reichweite 70) mit Abblendlicht vor dem Truck; Dachbalken und Rundumleuchte gelb-weiß; Streifen, Kabinenseiten, Schriftzug „BAG“, „UNIT 13“ und Werkzeugkiste gelb. Rücklichter bleiben rot.
 - **Scanner:** 3 Ladungen pro Nacht und Scanner. Mit einem Scanner in der Hand bekommt der Sack vor einem (bis ~11 Studs, in Blickrichtung) einen Umriss in der Scannerfarbe; ein Klick scannt genau diesen. Das geht bei jedem noch offenen Sack an jedem Haus und bei den Extras, solange der Truck parkt. Die Anzeige nennt die verbleibenden Ladungen.
+
+## Karten am PC und Flutlicht (Build 28)
+
+- **Incident-Datenbank als Karten:** Der PC im Depot und zuhause zeigt jetzt Kartenstapel statt Terminal-Text:
+  - **FILES:** eine Karte pro Anomalie-Art mit drehendem 3D-Bild ihrer wahren Gestalt, Scanner-Art, Anzeichen zuhause und Gegenmittel. Bis eine eingedämmt ist, nur Silhouette; nie gesehen = „LOCKED FILE“ mit „?“. Rückseite: Fallakte (jeder Fund dieser Art).
+  - **INCIDENTS:** eine Karte pro Anomalie oder Fehlalarm, neueste zuerst, mit Status-Stempel (CONTAINED, ESCAPED, IN COMPACTOR, MISSED, FALSE ALARM). Rückseite: Bericht.
+  - **RUN:** Run-Übersicht mit Verwarnungen, dann eine Karte pro Tag (Rückseite: alle Abholungen des Tages).
+  - **Bedienung:** Controller: Stick/Steuerkreuz blättert, LB/RB wechselt den Stapel, A dreht um, B schließt. Tastatur: A/D oder Pfeile, Tab oder 1–3, Leertaste, Q. Maus: Pfeile, Mausrad, Klick auf die Karte. Handy: wischen, tippen. Die Spielfigur steht still, solange der PC offen ist.
+  - Die 3D-Modelle legt der Server beim Start in `ReplicatedStorage.GarbageMan.CardModels` ab.
+- **Flutlicht:** vier Masten mit je zwei Strahlern in den Ecken des Depothofs (die beiden nördlichen werfen Schatten) und zwei Masten an den hinteren Ecken der Müllgrube.

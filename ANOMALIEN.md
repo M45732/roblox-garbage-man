@@ -50,39 +50,39 @@ Stopp = Reihenfolge im Uhrzeigersinn auf dem Straßenquadrat; Nr. = Hausnummer a
 
 | Stopp | Nr. | Fund | Ort | Fensterszene |
 |---|---|---|---|---|
-| 1 | 3 | normal | Bordstein | `lit_sofa` |
+| 1 | 1 | normal | Bordstein | `lit_sofa` |
 | 2 | Spielplatz | normal | Tonne am Tor | – |
-| 3 | 5 | **shadow** | Bordstein | `pacer` |
-| 4 | 7 | normal | Tonne | `dark` |
-| 5 | 9 | **beeper** | Tonne | `blink` |
-| 6 | 11 | **duplicate** | Tonne | `twins` |
-| 7 | 12 | normal | Bordstein | `tv_night` |
-| 8 | 10 | normal | Tonne | `boarded` |
+| 3 | 2 | **shadow** | Bordstein | `pacer` |
+| 4 | 3 | normal | Tonne | `dark` |
+| 5 | 4 | **beeper** | Tonne | `blink` |
+| 6 | 5 | **duplicate** | Tonne | `twins` |
+| 7 | 6 | normal | Bordstein | `tv_night` |
+| 8 | 7 | normal | Tonne | `boarded` |
 | 9 | Hollow Towers | normal | Tonne am Bordstein | – |
 | 10 | 8 | **cold** | Bordstein | `stare` |
-| 11 | 6 | normal | Bordstein | `lit_kitchen` |
-| 12 | 4 | **radio** | Tonne | `static_tv` |
+| 11 | 9 | normal | Bordstein | `lit_kitchen` |
+| 12 | 10 | **radio** | Tonne | `static_tv` |
 
-Extras zu Fuß: normaler Sack im Vorgarten von Nr. 5 · **Sack mit Beinen** im Hinterhof von Nr. 10 · Hochhaus: normale Säcke im 1. und 3. Stock.
+Extras zu Fuß: normaler Sack im Vorgarten von Nr. 2 · **Sack mit Beinen** im Hinterhof von Nr. 7 · Hochhaus: normale Säcke im 1. und 3. Stock.
 
 ### Tag 2 — SECOND ROUTE (Shop offen)
 
 | Stopp | Nr. | Fund | Ort | Fensterszene |
 |---|---|---|---|---|
-| 1 | 3 | **heavy** | Bordstein | `twins_far` |
+| 1 | 1 | **heavy** | Bordstein | `twins_far` |
 | 2 | Spielplatz | **duplicate** | Tonne am Tor | – |
-| 3 | 5 | **radioactive** | Bordstein | `green` |
-| 4 | 7 | squeak (Köder) | Tonne | `blinds_lit` |
-| 5 | 9 | **cold** | Bordstein | `frost_light` |
-| 6 | 11 | **radio** | Tonne | `static_tv` |
-| 7 | 12 | normal | Bordstein | `boarded` |
-| 8 | 10 | **shadow** | Bordstein | `stare` |
+| 3 | 2 | **radioactive** | Bordstein | `green` |
+| 4 | 3 | squeak (Köder) | Tonne | `blinds_lit` |
+| 5 | 4 | **cold** | Bordstein | `frost_light` |
+| 6 | 5 | **radio** | Tonne | `static_tv` |
+| 7 | 6 | normal | Bordstein | `boarded` |
+| 8 | 7 | **shadow** | Bordstein | `stare` |
 | 9 | Hollow Towers | normal | Tonne am Bordstein | – |
 | 10 | 8 | normal, **Stuck** | Tonne | `tv_night` |
-| 11 | 6 | **beeper** | Tonne | `blink_subtle` |
-| 12 | 4 | normal, **Fragile** | Bordstein | `lit_kitchen` |
+| 11 | 9 | **beeper** | Tonne | `blink_subtle` |
+| 12 | 10 | normal, **Fragile** | Bordstein | `lit_kitchen` |
 
-Extras zu Fuß: **radio** in verklemmter Tonne hinter Nr. 7 · normaler, aufgeweichter Sack im Vorgarten von Nr. 11 · **Sack mit Beinen** hinter Nr. 8 · normaler Sack am zweiten Mülleimer des Spielplatzes · Hochhaus: normaler Sack im 2. Stock, **leuchtender Sack (TOXIC WASTE)** im 3. Stock.
+Extras zu Fuß: **radio** in verklemmter Tonne hinter Nr. 3 · normaler, aufgeweichter Sack im Vorgarten von Nr. 5 · **Sack mit Beinen** hinter Nr. 8 · normaler Sack am zweiten Mülleimer des Spielplatzes · Hochhaus: normaler Sack im 2. Stock, **leuchtender Sack (TOXIC WASTE)** im 3. Stock.
 
 ## Scanner (Shop, ab Tag 2)
 

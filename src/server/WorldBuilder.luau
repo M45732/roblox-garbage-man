@@ -11,7 +11,7 @@ local P = Layout.P
 
 local WorldBuilder = {}
 local WORLD_NAME = "GarbageManWorld"
-local BUILD_VERSION = 26
+local BUILD_VERSION = 28
 
 local C = {
 	Asphalt = Color3.fromRGB(34, 34, 37),
@@ -320,6 +320,29 @@ function WorldBuilder.SetSky(a: number)
 end
 
 ---------------------------------------------------------------- depot
+-- A floodlight mast: a steel pole with a cross arm and two lamp heads aimed at `target`.
+local function floodMast(parent: Instance, name: string, base: Vector3, height: number, target: Vector3, shadows: boolean)
+	local m = Instance.new("Model")
+	m.Name = name
+	m.Parent = parent
+	local steel = Color3.fromRGB(58, 60, 64)
+	part(m, "Pole", Vector3.new(0.8, height, 0.8), CFrame.new(base + Vector3.new(0, height / 2, 0)), steel, { Material = Enum.Material.DiamondPlate })
+	part(m, "Foot", Vector3.new(2, 0.6, 2), CFrame.new(base + Vector3.new(0, 0.3, 0)), Color3.fromRGB(70, 70, 72), { Material = Enum.Material.Concrete })
+	local top = base + Vector3.new(0, height, 0)
+	local flat = Vector3.new(target.X - top.X, 0, target.Z - top.Z)
+	local dir = if flat.Magnitude > 0.1 then flat.Unit else Vector3.zAxis
+	local side = dir:Cross(Vector3.yAxis).Unit
+	part(m, "Arm", Vector3.new(0.4, 0.4, 5.2), CFrame.lookAt(top + Vector3.new(0, 0.3, 0), top + Vector3.new(0, 0.3, 0) + side), steel, { CanCollide = false })
+	for _, s in { -1.6, 1.6 } do
+		local at = top + side * s + dir * 0.6
+		local cf = CFrame.lookAt(at, target)
+		part(m, "Housing", Vector3.new(2.4, 1.6, 0.6), cf * CFrame.new(0, 0, 0.35), Color3.fromRGB(34, 34, 36), { CanCollide = false, CastShadow = false })
+		local lamp = part(m, "Lamp", Vector3.new(2.1, 1.3, 0.1), cf, Color3.fromRGB(245, 245, 255), { Material = Enum.Material.Neon, CanCollide = false, CastShadow = false })
+		light(lamp, "SpotLight", { Face = Enum.NormalId.Front, Range = 70, Angle = 115, Brightness = 3.2, Color = Color3.fromRGB(235, 238, 255), Shadows = shadows })
+	end
+	return m
+end
+
 local function buildDepot(root, day)
 	local f = folder(root, "Depot")
 	part(f, "Yard", Vector3.new(100, 1, 84), P(5, -0.45, -18), C.Concrete, { Material = Enum.Material.Concrete })
@@ -385,6 +408,11 @@ local function buildDepot(root, day)
 	plate(f, "RuleSign", Vector3.new(11, 1.4, 0.2), P(14.5, 5.2, tz + 0.3), Vector3.zAxis, C.Dark, "DO NOT COMPACT WHAT YOU CANNOT NAME", Color3.fromRGB(230, 220, 200), nil, Enum.Font.GothamBold)
 	local flood = part(f, "BayFlood", Vector3.new(2, 0.5, 1), P(0, 11.7, tz + 0.4), Color3.fromRGB(220, 225, 255), { Material = Enum.Material.Neon, CanCollide = false })
 	light(flood, "PointLight", { Range = 42, Brightness = 1.2, Color = Color3.fromRGB(200, 210, 255), Shadows = true })
+	-- Floodlight masts in the four corners of the yard, aimed at its middle.
+	local yardMid = P(5, 0, -18)
+	for k, spot in { { -42, 21 }, { 52, 21 }, { -42, tz + 3 }, { 52, tz + 3 } } do
+		floodMast(f, "FloodMast", P(spot[1], 0, spot[2]), 20, yardMid, k <= 2)
+	end
 
 	-- Walkway paint from the bay to the quarantine window
 	for k = 0, 4 do
@@ -816,7 +844,7 @@ local function buildHouse(f, i, stop)
 		hp("YardBin", Vector3.new(2.4, 3.4, 2.4), dx + 3.2, 1.7, frontZ - 6, Color3.fromRGB(44, 52, 48))
 		hp("YardBinLid", Vector3.new(2.6, 0.25, 2.6), dx + 3.2, 3.5, frontZ - 6, Color3.fromRGB(34, 40, 36))
 	end
-	-- A child's bike left on the lawn of stop 7 (No. 10).
+	-- A child's bike left on the lawn of stop 7 (No. 6).
 	if i == 7 then
 		local bz = frontZ - 7
 		for _, bx in { -3.5, -1.3 } do
@@ -1139,6 +1167,10 @@ local function buildHeap(root)
 	local flood = part(f, "HeapFlood", Vector3.new(1.6, 0.6, 1), P(-28, 13, tz - 8), Color3.fromRGB(230, 230, 255), { Material = Enum.Material.Neon, CanCollide = false })
 	light(flood, "SpotLight", { Face = Enum.NormalId.Bottom, Range = 45, Angle = 90, Brightness = 1.5, Color = Color3.fromRGB(210, 215, 255) })
 	part(f, "HeapFloodPole", Vector3.new(0.5, 13, 0.5), P(-28, 6.5, tz - 8), Color3.fromRGB(45, 45, 48))
+	-- Two floodlight masts at the far corners of the pit, aimed into it.
+	for _, sx in { -1, 1 } do
+		floodMast(f, "FloodMast", P(sx * 33, 0, tz - 27), 18, P(0, 0, tz - 12), false)
+	end
 	local _ = c
 end
 

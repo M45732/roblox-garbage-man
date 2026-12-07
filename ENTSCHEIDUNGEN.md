@@ -101,4 +101,7 @@ Details: [ZEITABLAUF.md](ZEITABLAUF.md). Uhr, Zeitraffer und Wochentage sind noc
 | V7 | **Truck:** hellere Scheinwerfer mit Abblendlicht, Dachbalken, Rundumleuchte und Akzente gelb statt rot. Rücklichter bleiben rot. |
 | V8 | **Scanner:** 3 Ladungen pro Nacht. Liegende Säcke sind scanbar, wenn man davor steht; mit Scanner in der Hand bekommt der Sack vor einem einen Umriss in der Scannerfarbe. |
 | V9 | **Musik:** zwei Tonflächen von ProSoundEffects: ein hohler Hintergrundton (9114228148) und ein sich aufbauender Ton während einer Verfolgung (9114226992). |
+| V10 | **Hausnummern** in Fahrtrichtung von 1 bis 10 (Build 27). Die alte Folge 3, 5 … 12 … 4 stammte von der geraden Straße mit zwei Seiten. |
+| V11 | **PC als Karten statt Terminal** (Build 28): Stapel FILES (eine Karte pro Anomalie-Art mit drehendem 3D-Bild der wahren Gestalt, Silhouette bis eingedämmt, „?“ bis gesehen), INCIDENTS (eine Karte pro Fund) und RUN (Run, jeder Tag, Verwarnungen). Mit Controller blätterbar; Karte umdrehen zeigt die Rückseite mit Details. |
+| V12 | **Flutlicht in der Deponie** (Build 28): vier Masten in den Hofecken, zwei am Müllberg. |
 
