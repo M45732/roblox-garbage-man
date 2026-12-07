@@ -611,6 +611,9 @@ local function objectiveFor(s): string?
 		if s.ShopOpen then
 			return "Supply counter is open (left of the yard). Then board the truck at the cab door."
 		end
+		if s.Load and s.Load.Bags > 0 then
+			return string.format("Yesterday's load (%d bag%s) is still in the truck: unload it at the rear, or just board the cab door to start the route.", s.Load.Bags, if s.Load.Bags == 1 then "" else "s")
+		end
 		return "Board the truck: use the cab door to start the route."
 	elseif s.Phase == "Driving" then
 		return if s.Target == "Depot" then "Returning to the depot…" else ("Driving to stop " .. tostring(s.Target) .. "…")
@@ -629,6 +632,9 @@ local function objectiveFor(s): string?
 		end
 		return head .. "Back to the cab. Drive to the next stop." .. extra
 	elseif s.Phase == "Return" then
+		if s.Load and s.Load.Bags > 0 then
+			return string.format("Back at the depot. Unload the compactor at the truck's rear (%d bag%s onto the heap), then the quarantine window and the time clock.", s.Load.Bags, if s.Load.Bags == 1 then "" else "s")
+		end
 		return "Walk to the quarantine window. Then clock out at the time clock."
 	elseif s.Phase == "Home" and s.Home and not s.Home.Ending then
 		if #s.Home.Threats == 0 then
@@ -713,6 +719,16 @@ local function fillReport(s)
 	end
 	if (r.ExtrasCollected or 0) > 0 then
 		summary.Text ..= string.format("\nExtra pickups collected on foot: %d", r.ExtrasCollected)
+	end
+	if r.Unloaded and r.Unloaded.Bags > 0 then
+		local parts = {}
+		for label, count in r.Unloaded.Kinds do
+			table.insert(parts, string.format("%d× %s", count, label))
+		end
+		table.sort(parts)
+		summary.Text ..= string.format("\nUnloaded onto the heap: %d bag%s (%s) · Heap: %d", r.Unloaded.Bags, if r.Unloaded.Bags == 1 then "" else "s", table.concat(parts, ", "), r.HeapBags or 0)
+	elseif (r.LoadLeft or 0) > 0 then
+		summary.Text ..= string.format("\nNot unloaded: %d bag%s still in the compactor", r.LoadLeft, if r.LoadLeft == 1 then "" else "s")
 	end
 	if r.Home and r.Home.Threats > 0 then
 		summary.Text ..= string.format("\nNight at home: %d / %d countered ($%d spent)", r.Home.Countered, r.Home.Threats, r.Home.Spent)
@@ -1212,6 +1228,27 @@ FxEvent.OnClientEvent:Connect(function(data)
 	local kind = data.Kind
 	if kind == "Night" then
 		task.spawn(nightCinematic, data)
+	elseif kind == "Unload" then
+		playAt(data.Part, Sounds.Compact, 0.8, 2)
+		task.delay(0.35, function()
+			playAt(data.Part, Sounds.BagRustle, 0.7, 1.5)
+		end)
+		slamBlade(data.Part)
+		local parts = {}
+		for label, count in data.Kinds or {} do
+			table.insert(parts, string.format("%d× %s", count, label))
+		end
+		table.sort(parts)
+		local msg = string.format("[%d bag%s onto the heap: %s. Heap: %d]", data.Bags or 0, if data.Bags == 1 then "" else "s", table.concat(parts, ", "), data.Heap or 0)
+		if (data.Stuck or 0) > 0 then
+			msg ..= " [Something stays inside. The blade won't close all the way.]"
+			task.delay(1.2, function()
+				shake(0.4, 0.3)
+			end)
+		end
+		subtitle(msg, 5)
+	elseif kind == "UnloadEmpty" then
+		subtitle(if (data.Stuck or 0) > 0 then "[Nothing comes out. Something inside holds on.]" else "[The compactor is empty.]", 3)
 	elseif kind == "HomeStart" then
 		task.spawn(homeStart, data)
 	elseif kind == "HomeCountered" then
@@ -1917,6 +1954,9 @@ local function guideTarget(): BasePart?
 	local truck = world:FindFirstChild("Truck")
 	local cab = truck and truck:FindFirstChild("CabDoor")
 	local rear = truck and truck:FindFirstChild("Hopper")
+	if s.Phase == "Return" and s.Day == 1 and s.Load and s.Load.Bags > 0 then
+		return rear
+	end
 	if s.Phase == "Depot" then
 		if (s.RepairDue or 0) > 0 then
 			return rear

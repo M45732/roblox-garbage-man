@@ -1,6 +1,6 @@
 # Garbage Man: Do Not Compact — Prototyp (Day 1 + Day 2, 1–2 Spieler)
 
-Horror-Prototyp in Luau: Deponie → Mülltour durch Hollow Lane (10 Häuser, Kreisel am Ende) → Deponie. Zwei Tage, Scanner-Shop, Ton, Koop für 2 Spieler.
+Horror-Prototyp in Luau: Deponie → Mülltour über die Ringstraße Hollow Lane (10 Häuser, Spielplatz, Hochhaus) → Deponie. Zwei Tage, Scanner-Shop, Ton, Koop für 2 Spieler.
 
 ## Starten
 
@@ -22,9 +22,7 @@ Horror-Prototyp in Luau: Deponie → Mülltour durch Hollow Lane (10 Häuser, Kr
 
 ## Die Straße
 
-- **Hinweg:** Stopps 1–5 auf der Ostseite, ungerade Hausnummern 3, 5, 7, 9, 11.
-- **Kreisel:** Am Ende wendet der Truck.
-- **Rückweg:** Stopps 6–10 auf der Westseite, gerade Hausnummern 12, 10, 8, 6, 4. Danach geht es zurück zur Deponie.
+- **Ringstraße:** Der Truck fährt aus der Deponie nach Norden auf den Ring und dann im Uhrzeigersinn die Stopps 1–10 ab. Die Häuser liegen außen am Ring. Danach biegt er wieder in die Deponie ein.
 - **Vorgärten:** Die Häuser stehen weit von der Straße zurück, mit etwa 27 Studs Vorgarten. Der Gartenweg ist von Büschen gesäumt, dazu kommen vier Gartenleuchten pro Weg (einige kaputt, eine flackert) und ein Baum auf dem Rasen. Funktionierende Gartenleuchten beruhigen das Angst-Meter in einem kleinen Umkreis.
 - **Häuser:** Jedes Haus ist hohl. Es hat ein echtes Fenster mit Rahmen und Sprossen, Innenwände mit Tapete, Bilder, Möbel, Satteldach, Schornstein, Veranda-Lampe, Briefkasten und Hecke.
 - **Fensterszenen:** Was man durchs Fenster sieht, ändert sich jeden Tag (`Scene` in `DayConfig`).
@@ -145,7 +143,7 @@ Nach dem Ausstempeln folgt ein kurzes Zwischenspiel („THAT NIGHT…“, 8–12
 
 - **Reparatur:** Ist etwas ausgebrochen, ist der Einfüllschacht am nächsten Morgen noch aufgerissen. Erst nach der Reparatur am Heck (E halten, 35 $ plus 15 $ je weiterem Ausbrecher) kann man losfahren. Das Geld wird auch abgebucht, wenn der Geldbeutel dadurch ins Minus geht. Mit Minus kann man im Shop nichts kaufen.
 - **Ausbruch:** Wurde eine Anomalie verdichtet, zeigt das Zwischenspiel danach den Truck. Der Einfüllschacht ist von innen aufgerissen, mit Kratzspuren, und eine dunkle Spur führt zum Tor. Der Bericht vermerkt den Ausbruch.
-- **Am nächsten Morgen:** Die enthüllten Gestalten stehen noch hinter Glas. Die entkommenen stehen in ihrer wahren Gestalt an der Route (Rasen bei Nr. 3/5, Rasen bei Nr. 10/8, Kreisel-Insel) und schauen zu. Kommt man näher als 28 Studs, sind sie weg, mit Schlag-Sound und Untertitel. Sie verfolgen niemanden.
+- **Am nächsten Morgen:** Die enthüllten Gestalten stehen noch hinter Glas. Die entkommenen stehen in ihrer wahren Gestalt an der Route (auf dem Rasen innen am Ring) und schauen zu. Kommt man näher als 28 Studs, sind sie weg, mit Schlag-Sound und Untertitel. Sie verfolgen niemanden.
 - **Replay und neuer Lauf:** Replay eines Tages nutzt die Nacht davor. „New run“ löscht alles.
 
 ## Draußen: Taschenlampe, Angst, Zusatz-Müll
@@ -171,8 +169,8 @@ Nach dem Ausstempeln folgt ein kurzes Zwischenspiel („THAT NIGHT…“, 8–12
 
 ## Fahren und Kartenrand
 
-- Der Truck fährt zusammenhängende Strecken in einem Zug: Er beschleunigt, fährt mit konstanter Geschwindigkeit und bremst nur vor langsameren Abschnitten und am Ziel. Den Kreisel fährt er in feinen 15°-Schritten flüssig. Rückwärts setzt er nur an Tonnen zurück.
-- **Heimfahrt:** Der Truck fährt vorwärts durchs Tor und nose-first in die Halle. Über Nacht wird er umgedreht.
+- Der Truck fährt zusammenhängende Strecken in einem Zug: Er beschleunigt, fährt mit konstanter Geschwindigkeit und bremst nur vor langsameren Abschnitten und am Ziel. Den Ring fährt er in 4°-Schritten als eine durchgehende Kurve. Rückwärts setzt er an Tonnen und in die Entladebucht zurück.
+- **Heimfahrt:** Der Truck fährt durchs Tor, wendet im Hof (vorwärts nach rechts, dann rückwärts) und steht mit dem Heck an der Entladebucht.
 - **Kartenrand:** Die Standard-Grundplatte der Vorlage wird zu dunkler Wiese, die Kachel-Textur wird unsichtbar. Hinter den unsichtbaren Wänden läuft rundum ein Waldgürtel aus Unterholz und Baumkronen. Durch den Nebel ragen ein Wasserturm („HOLLOW LANE“) und ein Funkmast mit blinkendem rotem Licht. Das sind etwa 180 Teile ohne Kollision und ohne Schatten.
 
 ## Ton
@@ -182,9 +180,9 @@ Alle IDs stehen in `src/shared/Sounds.luau`. Lange Clips werden über `Sounds.Tr
 ## Struktur
 
 ```
-src/shared/   Layout (Straße, Route, Kreisel, Startpunkte), DayConfig, FindCatalog, ScannerCatalog, Sounds
+src/shared/   Layout (Ringstraße, Grundstücke, Route, Hochhaus, Müllberg, Startpunkte), DayConfig, FindCatalog, ScannerCatalog, Sounds
 src/server/   GameServer (Crew, Remotes, Validierung, Geld/Shop/Scan), TourState, DepotPresenter,
-              FindModels, TruckDriver (2 Sitze), Scanners, WorldBuilder (Häuser, Kreisel), HouseScenes
+              FindModels, TruckDriver (2 Sitze), Scanners, WorldBuilder (Ring, Häuser, Spielplatz, Hochhaus, Müllberg), HouseScenes
 src/client/   GarbageManClient (HUD, Crew-Anzeige, Shop, Untertitel, Effekte, Fenster-Animationen, Ton)
 tools/        make_build.ps1 → build/build.luau
 ```
@@ -234,3 +232,21 @@ Nur in Studio gibt es zum Debuggen `ServerStorage.GMDebug` (BindableFunction). B
 - **Anomalien:** Ein Beutel fängt erst an zu piepen, rauschen oder klopfen, wenn jemand aus der Crew näher als 30 Studs herankommt.
 - **Risiko:** Weite Wege im Dunkeln lassen die Angst-Leiste steigen.
 - Der Tipp an Tag 1, Stopp 3 erklärt das kurz.
+
+## Ringstraße, Hochhaus und Müllberg (Build 19)
+
+- **Karte:** Hollow Lane ist jetzt eine geschlossene Ringstraße um die Bag-Busters-Deponie, mit Radius 100 und Gehwegen auf beiden Seiten. Die Fahrbahn besteht aus 120 passgenauen Stücken ohne Spalten.
+- **12 Grundstücke:** Sie liegen außen am Ring, ungefähr alle 30°, leicht unregelmäßig.
+  - 10 Häuser mit unveränderten IDs und Hausnummern, im Uhrzeigersinn Stopp 1 bis 10. Jedes Haus steht etwas anders weit von der Straße zurück.
+  - Ein **Spielplatz** mit Schaukeln, Rutsche, Sandkasten und flackernder Laterne.
+  - Das begehbare **Hochhaus „Hollow Towers“** mit 3 Etagen und Treppenhaus. Auf den Treppenabsätzen stehen Müllsäcke als Extras zu Fuß.
+- **Einfahrt:** Von der Deponie führt eine Straße mit breiter Mündung und Schild „BAG BUSTERS DEPOT“ auf den Ring. Zurück in der Deponie wendet der Truck im Hof und setzt mit dem Heck an die Entladebucht.
+- **Zu Fuß abholen:** Solange der Truck parkt, lassen sich alle offenen Häuser und alle Extras (auch im Hochhaus) zu Fuß holen, in beliebiger Reihenfolge.
+- **Abladen:** Am Heck des Trucks gibt es die Aktion „Unload compactor“ (halten). Sie geht am Ende der Schicht oder am nächsten Morgen.
+  - Gezählt werden Anzahl und Art der abgeladenen Säcke. Der Bericht zeigt „Unloaded onto the heap: …“.
+  - Verdichtete Anomalien kommen nicht mit heraus („Something stays inside…“). Sie brechen über Nacht wie bisher aus der Presse aus.
+  - Leeres Abladen ändert nichts, und eine Ladung zählt nur einmal.
+- **Müllberg:** Er liegt südlich der Deponie und ist von der Straße aus zu sehen.
+  - Er hat 8 Wachstumsstufen und wächst um eine Stufe pro Entladung mit normalem Müll. Eine Tafel zeigt die Summe („HEAP: n BAGS“).
+  - Der Stand bleibt über die Tage eines Runs erhalten. Replay setzt ihn auf den Stand des Tagesmorgens zurück, New Game auf 0. Es gibt keine dauerhafte Speicherung.
+- **Backup vor dem Umbau:** Git-Commit `bb5a3b4` auf `main` (Umbau auf Branch `ring-road`) und Roblox-Place-Version 51.

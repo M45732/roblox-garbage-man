@@ -95,7 +95,7 @@ local finds = {} -- [stop] = record from FindModels.Spawn
 local wallet = 0
 local owned = {} -- [scannerId] = true
 local charges = {} -- [scannerId] = charges left today
-local dayStart = { Wallet = 0, Owned = {} } -- restored by Replay
+local dayStart = { Wallet = 0, Owned = {}, Heap = { Stage = 0, Bags = 0 }, Load = nil :: any } -- restored by Replay
 local runLog = {} -- [day] = { Secured, Anomalies, Pay } of the last clock-out of that day
 local nightReveal = {} -- [day] = quarantine list of that day, shown as true forms overnight
 local escapedOn = {} -- [day] = variants of anomalies compacted that day (they break out)
@@ -116,6 +116,52 @@ local home = {
 	Result = nil :: any, -- the day's settlement, finished after the night
 }
 local shakenFor = {} -- [day] = fear-rate multiplier from a bad night before that day
+
+-- What is in the compactor, and the garbage heap it is unloaded onto (run memory only).
+-- Bags/Kinds: ordinary trash by label; Stuck: anomalies that were compacted (they don't
+-- come out when unloading and tear the compactor open overnight).
+local load = { Bags = 0, Kinds = {} :: { [string]: number }, Stuck = 0 }
+local heap = { Stage = 0, Bags = 0 }
+local unloadedToday = { Bags = 0, Kinds = {} :: { [string]: number } }
+local unloadPrompt = world.Hopper:FindFirstChild("UnloadPrompt") or Instance.new("ProximityPrompt")
+unloadPrompt.Name = "UnloadPrompt"
+unloadPrompt.ActionText = "Unload compactor"
+unloadPrompt.ObjectText = "Onto the heap"
+unloadPrompt.HoldDuration = 1.5
+unloadPrompt.MaxActivationDistance = 10
+unloadPrompt.RequiresLineOfSight = false
+unloadPrompt.Enabled = false
+unloadPrompt.Parent = world.Hopper
+
+local function addToLoad(entry)
+	if entry.Anomaly then
+		load.Stuck += 1
+	else
+		load.Bags += 1
+		load.Kinds[entry.Label] = (load.Kinds[entry.Label] or 0) + 1
+	end
+end
+
+-- Show the heap's piles up to the current stage and write the tally board.
+local function showHeap()
+	local f = world.Folder:FindFirstChild("Heap")
+	if not f then
+		return
+	end
+	for _, d in f:GetDescendants() do
+		local st = d:IsA("BasePart") and d:GetAttribute("HeapStage")
+		if st then
+			local on = st <= heap.Stage
+			d.Transparency = if on then (d:GetAttribute("ShowT") or 0) else 1
+			d.CanCollide = on
+		end
+	end
+	local board = f:FindFirstChild("HeapBoard")
+	local label = board and board:FindFirstChild("Label", true)
+	if label and label:IsA("TextLabel") then
+		label.Text = string.format("HEAP: %d BAG%s", heap.Bags, if heap.Bags == 1 then "" else "S")
+	end
+end
 HomeNight.Setup(world.Home)
 HomeNight.Reset(true)
 
@@ -131,11 +177,12 @@ local BREAKOUT_SECONDS = 3.5 -- extra time when something broke out of the compa
 
 -- Where yesterday's escaped anomalies stand and watch the route (no chasing: they
 -- vanish when you get close). Base frames on the ground, LookVector = where they face.
-local ESCAPE_SPOTS = {
-	Layout.Facing(22, 95, -Vector3.xAxis),
-	Layout.Facing(-24, 195, Vector3.xAxis),
-	Layout.Facing(0, Layout.RoundaboutZ, -Vector3.zAxis) * CFrame.new(0, 0.55, 0),
-}
+local function escapeSpot(deg: number): CFrame
+	-- On the grass inside the ring, looking out at the road.
+	local p = Layout.RingPos(deg, Layout.RingRadius - Layout.RoadHalf - Layout.WalkWidth - 4)
+	return CFrame.lookAt(p, p + Layout.RingOutward(deg))
+end
+local ESCAPE_SPOTS = { escapeSpot(150), escapeSpot(250), escapeSpot(330) }
 
 -- Totals over every day of this run (a replayed day counts once, with its latest result).
 local function runSummary()
@@ -203,9 +250,10 @@ local function anyDown(): boolean
 	return false
 end
 
--- Extras collectable right now (at their stop, not yet taken or decided).
+-- Extras collectable right now (not yet taken or decided): on foot, whenever the
+-- truck is parked somewhere on the ring.
 local function extraOpen(ex): boolean
-	return state ~= nil and state.Phase == "AtStop" and state.StopIndex == ex.Cfg.At and not ex.Picked and not ex.Decision
+	return state ~= nil and state.Phase == "AtStop" and not ex.Picked and not ex.Decision
 end
 
 local function shopOpen(): boolean
@@ -248,6 +296,9 @@ local function snapshot()
 		CarrierName = if mainCarrier() then mainCarrier().DisplayName else nil,
 		RepairDue = repairDue,
 		Shaken = shakenFor[state.Day] or 1,
+		Load = { Bags = load.Bags, Stuck = load.Stuck },
+		HeapBags = heap.Bags,
+		HeapStage = heap.Stage,
 		Home = if state.Phase == "Home"
 			then {
 				Threats = home.Threats,
@@ -287,6 +338,8 @@ local function refreshPrompts()
 	local holding = next(carrying) ~= nil
 	world.CabPrompt.Enabled = not busy and not holding and not anyDown() and ((phase == "Depot" and repairDue <= 0) or (phase == "AtStop" and decided))
 	repairPrompt.Enabled = phase == "Depot" and repairDue > 0
+	unloadPrompt.Enabled = not busy and not holding and (phase == "Return" or phase == "Depot") and load.Bags > 0
+	unloadPrompt.ObjectText = string.format("%d bag%s onto the heap", load.Bags, if load.Bags == 1 then "" else "s")
 	repairPrompt.ObjectText = string.format("Torn open overnight — $%d", repairDue)
 	world.CabPrompt.ActionText = if phase == "Depot" then "Start route" elseif i >= count then "Return to depot" else "Drive to next stop"
 	local anyCarry = phase == "AtStop" and holding
@@ -764,6 +817,9 @@ function Actions.Decide(player: Player, choice: string)
 			table.insert(state.Quarantine, { Stop = 0, Find = ex.Cfg.Find, Number = ex.Number })
 		end
 	end
+	if choice == "Compact" then
+		addToLoad(rec.Entry)
+	end
 	if c.Conn then
 		c.Conn:Disconnect()
 	end
@@ -830,7 +886,9 @@ local function settleExtras(result)
 			end
 			table.insert(result.Rows, {
 				Extra = true,
-				Address = ex.Number .. " " .. dayCfg.Street .. (if ex.Cfg.Spot == "alley" then " (back)" else " (yard)"),
+				Address = if string.match(ex.Cfg.Spot, "^tower")
+					then "Hollow Towers, floor " .. string.sub(ex.Cfg.Spot, 6)
+					else ex.Number .. " " .. dayCfg.Street .. (if ex.Cfg.Spot == "alley" then " (back)" else " (yard)"),
 				Label = entry.Label,
 				Anomaly = entry.Anomaly,
 				Decision = ex.Decision,
@@ -1032,6 +1090,10 @@ local function finishDay(result, wakeHome: boolean)
 		end
 	end
 	result.Escaped = #escaped
+	result.Unloaded = { Bags = unloadedToday.Bags, Kinds = table.clone(unloadedToday.Kinds) }
+	result.HeapBags = heap.Bags
+	result.LoadLeft = load.Bags
+	result.Stuck = load.Stuck
 	result.Revealed = #secured
 	result.WokeHome = wakeHome
 	state.Phase = "Night" -- TourState knows Complete; the server holds it back for the night
@@ -1190,6 +1252,39 @@ function Actions.Repair(player: Player)
 		damage:Destroy()
 	end
 	fx("Repaired", { Cost = cost, By = player.DisplayName, Part = world.Hopper, Wallet = wallet })
+	refreshPrompts()
+	broadcast()
+	return true
+end
+
+-- Tip the compactor's load onto the heap (truck at the bay: end of the shift, or the
+-- next morning if it was forgotten). Only ordinary trash comes out; the heap grows one
+-- stage per unload that had any. An empty compactor changes nothing.
+function Actions.Unload(player: Player)
+	if not isCrew(player) then
+		return rejected("Unload", "not in the crew")
+	end
+	if busy or not state or (state.Phase ~= "Return" and state.Phase ~= "Depot") then
+		return rejected("Unload", "phase")
+	end
+	if not near(player, world.Hopper, 13) then
+		return rejected("Unload", "too far from the compactor")
+	end
+	if load.Bags <= 0 then
+		FxEvent:FireClient(player, { Kind = "UnloadEmpty", Stuck = load.Stuck })
+		return rejected("Unload", "empty")
+	end
+	local n, kinds = load.Bags, load.Kinds
+	heap.Bags += n
+	heap.Stage = math.min(WorldBuilder.HeapStages, heap.Stage + 1)
+	unloadedToday.Bags += n
+	for label, count in kinds do
+		unloadedToday.Kinds[label] = (unloadedToday.Kinds[label] or 0) + count
+	end
+	load.Bags = 0
+	load.Kinds = {}
+	showHeap()
+	fx("Unload", { Part = world.Hopper, Bags = n, Kinds = kinds, Stuck = load.Stuck, Heap = heap.Bags, By = player.DisplayName })
 	refreshPrompts()
 	broadcast()
 	return true
@@ -1564,6 +1659,18 @@ local function wakeNearbyFinds()
 			end
 		end
 	end
+	for _, ex in extras do
+		local bag = ex.Rec.Bag
+		if bag:GetAttribute("Active") == false and not ex.Decision and bag.Parent then
+			for _, p in crew do
+				local root = rootOf(p)
+				if root and (root.Position - bag.Position).Magnitude < WAKE_RADIUS then
+					bag:SetAttribute("Active", true)
+					break
+				end
+			end
+		end
+	end
 end
 
 local tickAcc = 0
@@ -1605,6 +1712,8 @@ local function newRun()
 	state = TourState.new(dayCfg, FindCatalog, currentDay)
 	home.Ending = false
 	HomeNight.Reset(true)
+	unloadedToday = { Bags = 0, Kinds = {} }
+	showHeap()
 	DepotPresenter.Reset()
 	-- Morning: last night's true forms are still behind the glass.
 	if nightReveal[currentDay - 1] then
@@ -1626,7 +1735,7 @@ local function newRun()
 	-- Extra pickups on foot for this day.
 	for k, exCfg in dayCfg.Extras or {} do
 		local entry = FindCatalog[exCfg.Find]
-		local rec = FindModels.Spawn("X" .. k, exCfg, entry, Layout.ExtraBase(exCfg.House, exCfg.Spot), Layout.LampPos(exCfg.House), world.Runtime)
+		local rec = FindModels.Spawn("X" .. k, exCfg, entry, Layout.ExtraBase(exCfg.House, exCfg.Spot), Layout.ExtraLamp(exCfg.House, exCfg.Spot), world.Runtime)
 		if entry.Variant == "runner" and rec.Shadow then
 			rec.Shadow:Destroy()
 			rec.Shadow = nil
@@ -1638,7 +1747,7 @@ local function newRun()
 		extras[k] = {
 			Rec = rec,
 			Cfg = exCfg,
-			Number = dayCfg.Stops[exCfg.House] and dayCfg.Stops[exCfg.House].Number or "?",
+			Number = if string.match(exCfg.Spot, "^tower") then "Hollow Towers" elseif dayCfg.Stops[exCfg.House] then dayCfg.Stops[exCfg.House].Number else "?",
 			Points = Layout.ExtraWaypoints(exCfg.House, exCfg.Spot),
 			Escapes = 0,
 		}
@@ -1669,7 +1778,13 @@ local function startDay(dayNumber: number)
 	currentDay = dayNumber
 	dayCfg = DayConfig.Days[dayNumber]
 	DepotPresenter.SetDay(dayCfg)
-	dayStart = { Wallet = wallet, Owned = table.clone(owned) }
+	load.Stuck = 0 -- whatever was stuck in the compactor broke out overnight
+	dayStart = {
+		Wallet = wallet,
+		Owned = table.clone(owned),
+		Heap = table.clone(heap),
+		Load = { Bags = load.Bags, Kinds = table.clone(load.Kinds), Stuck = 0 },
+	}
 	table.clear(charges)
 	for id in owned do
 		charges[id] = ScannerCatalog.ChargesPerDay
@@ -1691,6 +1806,10 @@ function Actions.Replay(player: Player)
 	-- Same day again, as it began: money and scanners from that morning.
 	wallet = dayStart.Wallet
 	owned = table.clone(dayStart.Owned)
+	-- The heap and the load go back to how they were that morning.
+	heap = table.clone(dayStart.Heap)
+	local l = dayStart.Load or { Bags = 0, Kinds = {}, Stuck = 0 }
+	load = { Bags = l.Bags, Kinds = table.clone(l.Kinds), Stuck = 0 }
 	startDay(currentDay)
 	return true
 end
@@ -1722,6 +1841,8 @@ function Actions.NewGame(player: Player)
 	table.clear(nightReveal)
 	table.clear(escapedOn)
 	table.clear(shakenFor)
+	heap = { Stage = 0, Bags = 0 }
+	load = { Bags = 0, Kinds = {}, Stuck = 0 }
 	startDay(1)
 	return true
 end
@@ -1743,6 +1864,9 @@ world.ClockPrompt.Triggered:Connect(function(p)
 end)
 world.ShopPrompt.Triggered:Connect(function(p)
 	Actions.OpenShop(p)
+end)
+unloadPrompt.Triggered:Connect(function(p)
+	Actions.Unload(p)
 end)
 repairPrompt.Triggered:Connect(function(p)
 	Actions.Repair(p)
@@ -1979,8 +2103,7 @@ if IS_STUDIO then
 				local rec = finds[state.StopIndex]
 				if rec then
 					-- Stand on the street side of the pickup.
-					local toStreet = if rec.BagBase.Position.X > Layout.Origin.X then -3 else 3
-					moveActor(CFrame.new(rec.BagBase.Position + Vector3.new(toStreet, 3, 0)))
+					moveActor(CFrame.new(rec.BagBase.Position + rec.BagBase.LookVector * 3 + Vector3.new(0, 3, 0)))
 				end
 			elseif where == "house" then
 				-- On the sidewalk opposite the window of house args[2], looking in.
@@ -2030,6 +2153,8 @@ if IS_STUDIO then
 				return Actions.Decide(p, name)
 			elseif name == "ClockOut" then
 				return Actions.ClockOut(p)
+			elseif name == "Unload" then
+				return Actions.Unload(p)
 			elseif name == "Counter" then
 				return Actions.Counter(p, args[2])
 			elseif name == "Sleep" then

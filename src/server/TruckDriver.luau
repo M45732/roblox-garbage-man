@@ -209,9 +209,9 @@ function TruckDriver:_run(start: CFrame, run, isCancelled): (boolean, CFrame)
 	return true, final
 end
 
--- Drive along `legs`; `onLeg(leg)` fires as each leg starts. Returns false if cancelled.
--- Consecutive forward legs are driven as one continuous run (see _run). Reverse legs
--- ease in and out on their own (smootherstep), so the body settles level in between.
+-- Drive along `legs`; `onLeg(leg)` fires as each run starts. Returns false if cancelled.
+-- Consecutive legs in the same direction (forward or reverse) are driven as one
+-- continuous run (see _run), so curves flow instead of stopping at every waypoint.
 function TruckDriver:Drive(legs, onLeg, isCancelled)
 	local level = self.Model:GetPivot()
 	local k = 1
@@ -220,56 +220,22 @@ function TruckDriver:Drive(legs, onLeg, isCancelled)
 			self:SetReverse(false)
 			return false
 		end
-		if not legs[k].Reverse then
-			local run = {}
-			while k <= #legs and not legs[k].Reverse do
-				if onLeg then
-					onLeg(legs[k])
-				end
-				table.insert(run, legs[k])
-				k += 1
-			end
-			self:SetReverse(false)
-			local ok, final = self:_run(level, run, isCancelled)
-			if not ok then
-				return false
-			end
-			level = final
-			continue
+		local reverse = legs[k].Reverse == true
+		local run = {}
+		while k <= #legs and (legs[k].Reverse == true) == reverse do
+			table.insert(run, legs[k])
+			k += 1
 		end
-		local leg = legs[k]
-		k += 1
 		if onLeg then
-			onLeg(leg)
+			onLeg(run[1]) -- once per run (the reverse beeper starts once)
 		end
-		self:SetReverse(true)
-		local from = level
-		local to = leg.CF
-		local dist = (to.Position - from.Position).Magnitude
-		local dur = math.max(0.8, dist / leg.Speed)
-		local t = 0
-		local last = from
-		while t < dur do
-			t += RunService.Heartbeat:Wait()
-			if isCancelled() then
-				self:SetReverse(false)
-				return false
-			end
-			local u = math.clamp(t / dur, 0, 1)
-			local a = u * u * u * (u * (u * 6 - 15) + 10)
-			-- Acceleration along the path (studs/s^2) from the smootherstep's 2nd derivative.
-			local accel = dist / (dur * dur) * (120 * u ^ 3 - 180 * u ^ 2 + 60 * u)
-			local dir = if leg.Reverse then -1 else 1
-			local pitch = math.clamp(accel * dir * PITCH_PER_ACCEL, -MAX_PITCH, MAX_PITCH)
-			local cf = from:Lerp(to, a)
-			local forward = (cf.Position - last.Position):Dot(cf.LookVector)
-			self.WheelAngle -= forward / WHEEL_RADIUS
-			last = cf
-			self:Pose(cf, pitch)
-			self:_seatRiders()
+		self:SetReverse(reverse)
+		local ok, final = self:_run(level, run, isCancelled)
+		if not ok then
+			self:SetReverse(false)
+			return false
 		end
-		self:Pose(to, 0)
-		level = to
+		level = final
 	end
 	self:SetReverse(false)
 	return true

@@ -37,6 +37,9 @@ DayConfig.Days = {
 		Extras = {
 			{ At = 2, House = 2, Spot = "yard", Find = "normal_bag" },
 			{ At = 6, House = 6, Spot = "alley", Find = "runner_bag" },
+			-- Hollow Towers (the tower block between stops 7 and 8): bags on the landings.
+			{ At = 7, House = 7, Spot = "tower1", Find = "normal_bag" },
+			{ At = 7, House = 7, Spot = "tower3", Find = "normal_bag" },
 		},
 		Pay = { Base = 60, Correct = 8, FalseAlarm = -6, CompactedAnomaly = -15 },
 	},
@@ -63,6 +66,8 @@ DayConfig.Days = {
 			{ At = 3, House = 3, Spot = "alley", Find = "radio_bag", Container = "bin", Stuck = true },
 			{ At = 5, House = 5, Spot = "yard", Find = "normal_bag", Fragile = true },
 			{ At = 8, House = 8, Spot = "alley", Find = "runner_bag" },
+			{ At = 7, House = 7, Spot = "tower2", Find = "normal_bag" },
+			{ At = 7, House = 7, Spot = "tower3", Find = "glowing_bag" },
 		},
 		Pay = { Base = 70, Correct = 10, FalseAlarm = -8, CompactedAnomaly = -20 },
 	},

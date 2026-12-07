@@ -32,6 +32,11 @@ Quelle der Werte: `src/shared/FindCatalog.luau`, `ScannerCatalog.luau`, `HomeCat
 
 Beim Laufen mit einem Sack raschelt es im Schritttakt, mit einem schweren Sack langsamer. **Normaler Müll klappert zusätzlich** (Dosen, Flaschen), Anomalien rascheln nur. Das ist ein leiser Hinweis zum Hinhören.
 
+## Hochhaus-Beutel (Extras zu Fuß)
+
+- **Tag 1:** normale Säcke im 1. und 3. Stock.
+- **Tag 2:** ein normaler Sack im 2. Stock, ein **leuchtender Sack (TOXIC WASTE)** im 3. Stock.
+
 ## Sonderzustände (bei jedem Fund möglich)
 
 - **Stuck** (verklemmter Tonnendeckel): Man muss lange halten (2,6 s) und hört Klopfen von innen. Tag 2: Stopp 8 und Extra hinter Haus 3.

@@ -19,27 +19,31 @@ local function put(parentKey, class, name, source)
 end
 put("shared", "ModuleScript", "Layout", [==[
 --!strict
--- Layout: shared geometry for the depot, Hollow Lane and the truck route.
+-- Layout: shared geometry for the depot, the Hollow Lane ring road and the truck route.
 -- Every position is relative to Layout.Origin so the level stays clear of the
 -- template SpawnLocation at the world origin.
 --
--- Hollow Lane runs north (+Z) from the depot gate. Stops 1..5 are on the east side
--- (outbound, truck heading +Z), a roundabout at the far end turns the truck, and
--- stops 6..10 are on the west side (return, truck heading -Z), facing stops 5..1.
+-- Hollow Lane is a closed ring road around the Bag Busters depot. The truck leaves the
+-- depot north through the gate, joins the ring and drives clockwise seen from above
+-- (angle increasing: +X towards +Z). Its left side (local -X) faces the outer curb,
+-- where 12 plots lie: 10 houses (stops 1..10, numbered clockwise), a playground and a
+-- tower block. Inside the ring: the depot and, south of it, the growing garbage heap.
 local Layout = {}
 
 Layout.Origin = Vector3.new(120, 0, 0)
-Layout.FirstStopZ = 70
-Layout.StopSpacing = 50
-Layout.OutboundStops = 5
-Layout.TruckLaneX = 3
-Layout.ReturnLaneX = -3
-Layout.CurbX = 11.2
+Layout.RingCenterXZ = Vector2.new(0, -12) -- level space, the centre of the depot yard
+Layout.RingRadius = 100 -- road centre line
+Layout.RoadHalf = 8 -- asphalt from RingRadius-8 to RingRadius+8
+Layout.WalkWidth = 6 -- sidewalks on both sides of the road
+Layout.TruckLane = 3 -- truck drives at RingRadius + 3 (outer lane)
+Layout.EntranceAngle = 90 -- degrees: the depot road meets the ring due north (+Z)
+Layout.CurbX = 11.2 -- radial offset of the curb line from the road centre (as before)
 Layout.SidewalkTop = 0.3
-Layout.HouseX = 48 -- house centre; the front garden runs from the sidewalk to x = 41
+Layout.HouseX = 48 -- house centre, radial offset from the road centre line
 Layout.HouseSize = Vector3.new(14, 10, 14)
 Layout.PathX = 4 -- house-space X of the garden path (in line with the front door)
-Layout.OuterX = 86 -- the playable area ends here on both sides of the street
+Layout.BoundRadius = 182 -- invisible wall around everything
+Layout.OutboundStops = 5 -- kept for old callers (no meaning on the ring)
 
 function Layout.P(x: number, y: number, z: number): Vector3
 	return Layout.Origin + Vector3.new(x, y, z)
@@ -51,36 +55,60 @@ function Layout.Facing(x: number, z: number, dir: Vector3): CFrame
 	return CFrame.lookAt(p, p + dir)
 end
 
-function Layout.IsOutbound(i: number): boolean
-	return i <= Layout.OutboundStops
+-- Ring helpers: angle in degrees, radius from the ring centre.
+function Layout.RingXZ(deg: number, r: number): Vector2
+	local a = math.rad(deg)
+	return Layout.RingCenterXZ + Vector2.new(math.cos(a) * r, math.sin(a) * r)
+end
+function Layout.RingPos(deg: number, r: number, y: number?): Vector3
+	local v = Layout.RingXZ(deg, r)
+	return Layout.P(v.X, y or 0, v.Y)
+end
+-- Driving direction (clockwise from above) at `deg`.
+function Layout.RingTangent(deg: number): Vector3
+	local a = math.rad(deg)
+	return Vector3.new(-math.sin(a), 0, math.cos(a))
+end
+function Layout.RingOutward(deg: number): Vector3
+	local a = math.rad(deg)
+	return Vector3.new(math.cos(a), 0, math.sin(a))
+end
+-- Truck-style frame on the ring: LookVector along the driving direction.
+function Layout.RingFrame(deg: number, r: number): CFrame
+	local p = Layout.RingPos(deg, r)
+	return CFrame.lookAt(p, p + Layout.RingTangent(deg))
 end
 
--- +1 = east side (outbound), -1 = west side (return).
-function Layout.StopSide(i: number): number
-	return if Layout.IsOutbound(i) then 1 else -1
+-- 12 plots, roughly every 30 degrees, clockwise from just past the depot road. Slight
+-- irregular steps so the street does not look like a clock face.
+Layout.PlotAngles = { 112, 141, 168, 199, 226, 256, 283, 311, 341, 370, 398, 426 }
+-- Which plot each stop's house stands on; the free plots hold the playground and the
+-- tower block (walk-in, bags on its landings).
+Layout.StopPlot = { 1, 2, 3, 5, 6, 7, 8, 10, 11, 12 }
+Layout.PlaygroundPlot = 4
+Layout.TowerPlot = 9
+-- Small differences in how far each house sits back from the street (studs).
+local SETBACK = { 0, 2.5, -1, 3, 0.5, -1.5, 2, 1, -0.5, 3.5 }
+
+function Layout.StopAngle(i: number): number
+	return Layout.PlotAngles[Layout.StopPlot[i]]
 end
 
-function Layout.StopZ(i: number): number
-	local k = if Layout.IsOutbound(i) then i else 2 * Layout.OutboundStops + 1 - i
-	return Layout.FirstStopZ + (k - 1) * Layout.StopSpacing
+-- Kept for old callers: every stop is on the house side now.
+function Layout.IsOutbound(_i: number): boolean
+	return true
 end
-
--- The roundabout sits past the last outbound stop.
-Layout.RoundaboutZ = Layout.FirstStopZ + (Layout.OutboundStops - 1) * Layout.StopSpacing + 60
-Layout.RoundaboutRadius = 22 -- outer edge of the ring road
-Layout.IslandRadius = 8
-Layout.RoundaboutDriveRadius = 14
+function Layout.StopSide(_i: number): number
+	return 1
+end
 
 -- Truck pivots (ground level, centre of the truck). The truck's front is its LookVector.
 -- Its local -X side always faces the curb of the stop it serves.
 function Layout.TruckAtStop(i: number): CFrame
-	if Layout.IsOutbound(i) then
-		return Layout.Facing(Layout.TruckLaneX, Layout.StopZ(i), Vector3.zAxis)
-	end
-	return Layout.Facing(Layout.ReturnLaneX, Layout.StopZ(i), -Vector3.zAxis)
+	return Layout.RingFrame(Layout.StopAngle(i), Layout.RingRadius + Layout.TruckLane)
 end
-Layout.TruckAtBay = Layout.Facing(0, 0, Vector3.zAxis) -- ready to leave (morning)
-Layout.TruckHome = Layout.Facing(0, 0, -Vector3.zAxis) -- parked nose-in after the route
+Layout.TruckAtBay = Layout.Facing(0, 0, Vector3.zAxis) -- rear to the unloading bay, ready to leave
+Layout.TruckHome = Layout.TruckAtBay -- after the route it backs into the bay the same way
 
 -- Truck-space offsets (local -X = curb side). TruckExits[k] = where crew member k steps out.
 Layout.TruckExit = CFrame.new(-6.5, 3, -2)
@@ -88,28 +116,36 @@ Layout.TruckExits = { Layout.TruckExit, CFrame.new(-6.5, 3, 2.5) }
 Layout.TruckCabSide = CFrame.new(-6.5, 3, -7)
 Layout.TruckRear = CFrame.new(-3, 3, 13.5)
 
--- House frame: ground centre of the house, LookVector towards the street.
+-- House-space distance from the house centre to the curb line (with the setback).
+function Layout.CurbDepth(i: number): number
+	return Layout.HouseX - Layout.CurbX + (SETBACK[i] or 0)
+end
+
+-- House frame: ground centre of the house, LookVector towards the street (ring centre).
 -- In house space the front wall is at -Z and the door side (+X) points towards
 -- where the truck parks its rear, i.e. where the pickup stands.
 function Layout.HouseCF(i: number): CFrame
-	local side = Layout.StopSide(i)
-	local z = Layout.StopZ(i)
-	local p = Layout.P(side * Layout.HouseX, 0, z)
-	return CFrame.lookAt(p, Layout.P(0, 0, z))
+	local deg = Layout.StopAngle(i)
+	local p = Layout.RingPos(deg, Layout.RingRadius + Layout.HouseX + (SETBACK[i] or 0))
+	return CFrame.lookAt(p, p - Layout.RingOutward(deg))
 end
 
--- House-space distance from the house centre to the curb line.
-local CURB_DEPTH = Layout.HouseX - Layout.CurbX
+-- Frame of a free plot (playground, tower), same convention as a house frame.
+function Layout.PlotCF(plot: number, offset: number?): CFrame
+	local deg = Layout.PlotAngles[plot]
+	local p = Layout.RingPos(deg, Layout.RingRadius + (offset or Layout.HouseX))
+	return CFrame.lookAt(p, p - Layout.RingOutward(deg))
+end
 
 -- Pickups stand on the sidewalk just behind the parked truck, facing the street.
 function Layout.FindBase(i: number): CFrame
 	local h = Layout.HouseCF(i)
-	local p = (h * CFrame.new(10, Layout.SidewalkTop, -CURB_DEPTH)).Position
+	local p = (h * CFrame.new(10, Layout.SidewalkTop, -Layout.CurbDepth(i))).Position
 	return CFrame.lookAt(p, p + h.LookVector)
 end
 
 function Layout.LampPos(i: number): Vector3
-	return (Layout.HouseCF(i) * CFrame.new(5, 12, -CURB_DEPTH)).Position
+	return (Layout.HouseCF(i) * CFrame.new(5, 12, -Layout.CurbDepth(i))).Position
 end
 
 -- Garden lights along the path from the sidewalk to the front door of house i,
@@ -117,7 +153,7 @@ end
 function Layout.PathLights(i: number): { { Pos: Vector3, Broken: boolean, Flicker: boolean } }
 	local h = Layout.HouseCF(i)
 	local front = -Layout.HouseSize.Z / 2
-	local yard = CURB_DEPTH - 3 + front -- depth of the front garden
+	local yard = Layout.CurbDepth(i) - 3 + front -- depth of the front garden
 	local lights = {}
 	for k, f in { 0.15, 0.38, 0.62, 0.85 } do
 		local side = if k % 2 == 1 then 1 else -1
@@ -130,19 +166,48 @@ function Layout.PathLights(i: number): { { Pos: Vector3, Broken: boolean, Flicke
 	return lights
 end
 
+-- The tower block (plot Layout.TowerPlot): 3 storeys, a stairwell, one landing per floor.
+Layout.Tower = { W = 18, D = 14, FloorH = 9, Floors = 3, Setback = 40 }
+function Layout.TowerCF(): CFrame
+	return Layout.PlotCF(Layout.TowerPlot, Layout.Tower.Setback + Layout.Tower.D / 2 - 6)
+end
+-- Where a bag stands on landing `floor` (1..3), in front of a flat door.
+function Layout.TowerLanding(floor: number): CFrame
+	local t = Layout.TowerCF()
+	local T = Layout.Tower
+	local x = if floor % 2 == 1 then 4.5 else -4.5
+	local y = if floor == 1 then 0.4 else (floor - 1) * T.FloorH + 0.25 -- floor / slab top
+	local p = (t * CFrame.new(x, y, 2.5)).Position
+	return CFrame.lookAt(p, p + t.LookVector)
+end
+
 -- Extra pickups on foot, in house space of house i: "yard" = front lawn beside the
--- path, "alley" = behind the house in the dark. Runner bags flee between Waypoints.
+-- path, "alley" = behind the house in the dark, "tower1".."tower3" = a landing of the
+-- tower block (house i is then only used for the report). Runner bags flee between Waypoints.
 function Layout.ExtraBase(i: number, spot: string): CFrame
+	local floor = string.match(spot, "^tower(%d)$")
+	if floor then
+		return Layout.TowerLanding(tonumber(floor) :: number)
+	end
 	local h = Layout.HouseCF(i)
 	local off = if spot == "alley" then CFrame.new(-1, 0.05, 12.5) else CFrame.new(-1.5, 0.05, -12)
 	local p = (h * off).Position
 	return CFrame.lookAt(p, p + h.LookVector)
 end
 
+-- The street lamp whose light falls on an extra pickup (for its shadow).
+function Layout.ExtraLamp(i: number, spot: string): Vector3
+	if string.match(spot, "^tower") then
+		return (Layout.TowerCF() * CFrame.new(0, 30, -10)).Position
+	end
+	return Layout.LampPos(i)
+end
+
 function Layout.ExtraWaypoints(i: number, spot: string): { CFrame }
 	local base = Layout.ExtraBase(i, spot)
-	local offsets = if spot == "alley"
-		then { Vector3.new(6, 0, 1), Vector3.new(-6, 0, 2), Vector3.new(3, 0, 5), Vector3.new(-3, 0, 4) }
+	local offsets = if string.match(spot, "^tower")
+		then { Vector3.new(2, 0, 0.5), Vector3.new(-2, 0, 0.5), Vector3.new(1, 0, -0.5), Vector3.new(-1, 0, 1) }
+		elseif spot == "alley" then { Vector3.new(6, 0, 1), Vector3.new(-6, 0, 2), Vector3.new(3, 0, 5), Vector3.new(-3, 0, 4) }
 		else { Vector3.new(5, 0, 2.5), Vector3.new(-5, 0, -2.5), Vector3.new(-4, 0, 3), Vector3.new(6, 0, -3) }
 	local points = {}
 	for _, o in offsets do
@@ -150,6 +215,9 @@ function Layout.ExtraWaypoints(i: number, spot: string): { CFrame }
 	end
 	return points
 end
+
+-- The garbage heap south of the depot, inside the ring (ground centre).
+Layout.HeapCenter = Layout.P(0, 0, -76)
 
 -- Home: the crew's house far outside the playable area (night at home, wake-up shot).
 Layout.Home = CFrame.new(Layout.P(-260, 0, -80))
@@ -186,53 +254,118 @@ end
 
 export type Leg = { CF: CFrame, Speed: number, Reverse: boolean? }
 
--- Point on the roundabout drive circle; phi = 0 is the south point, the truck
--- goes round anticlockwise seen from above (east side north, west side south).
-local function roundaboutPoint(phiDeg: number): CFrame
-	local phi = math.rad(phiDeg)
-	local r = Layout.RoundaboutDriveRadius
-	return Layout.Facing(r * math.sin(phi), Layout.RoundaboutZ - r * math.cos(phi), Vector3.new(math.cos(phi), 0, math.sin(phi)))
+local RING_SPEED = 20
+local LANE = Layout.RingRadius + Layout.TruckLane
+
+-- Legs along the truck lane from angle a to angle b (b > a), every few degrees; the
+-- driver runs consecutive forward legs as one smooth curve.
+local function ringLegs(legs: { Leg }, a: number, b: number, speed: number)
+	local steps = math.max(1, math.ceil((b - a) / 4))
+	for s = 1, steps do
+		table.insert(legs, { CF = Layout.RingFrame(a + (b - a) * s / steps, LANE), Speed = speed })
+	end
 end
 
--- Fixed drive legs. No leg turns more than 90 degrees so CFrame:Lerp stays well defined.
--- reverseIn: back into the stop (bins, with the reverse beeper) instead of pulling straight up.
+-- Smooth joins between the depot road (x = 0) and the ring lane: a cubic Bezier curve
+-- from p0 (heading d0) to p1 (heading d1), as legs facing along the curve.
+local function bezierLegs(legs: { Leg }, p0: Vector3, d0: Vector3, p1: Vector3, d1: Vector3, n: number, speed: number)
+	local l = (p1 - p0).Magnitude * 0.45
+	local c0, c1 = p0 + d0 * l, p1 - d1 * l
+	local function at(t: number): Vector3
+		local u = 1 - t
+		return p0 * (u * u * u) + c0 * (3 * u * u * t) + c1 * (3 * u * t * t) + p1 * (t * t * t)
+	end
+	for s = 1, n do
+		local t = s / n
+		local pos = at(t)
+		local ahead = if s < n then at(math.min(1, t + 0.02)) - pos else d1
+		table.insert(legs, { CF = CFrame.lookAt(pos, pos + ahead.Unit), Speed = speed })
+	end
+end
+
+local JOIN_OUT = Layout.EntranceAngle + 14 -- where the truck merges onto the ring
+local JOIN_IN = Layout.EntranceAngle - 14 + 360 -- where it leaves the ring for the depot
+local ROAD_TURN_Z = 58 -- the depot road starts to bend here
+
+-- Depot (bay) -> through the gate -> a right-hand bend onto the ring.
+local function leaveDepot(legs: { Leg })
+	table.insert(legs, { CF = Layout.Facing(0, 30, Vector3.zAxis), Speed = 12 })
+	table.insert(legs, { CF = Layout.Facing(0, ROAD_TURN_Z, Vector3.zAxis), Speed = 16 })
+	local join = Layout.RingFrame(JOIN_OUT, LANE)
+	bezierLegs(legs, Layout.P(0, 0, ROAD_TURN_Z), Vector3.zAxis, join.Position, join.LookVector, 8, 11)
+	return JOIN_OUT
+end
+
+-- Ring -> right-hand bend into the depot road -> through the gate, then a three-point
+-- turn in the yard so the truck backs into the bay (rear to the unloading wall).
+local function enterDepot(legs: { Leg })
+	local join = Layout.RingFrame(JOIN_IN, LANE)
+	bezierLegs(legs, join.Position, join.LookVector, Layout.P(0, 0, ROAD_TURN_Z), -Vector3.zAxis, 8, 11)
+	table.insert(legs, { CF = Layout.Facing(0, 24, -Vector3.zAxis), Speed = 12 })
+	-- Forward: quarter circle round (12, 24) to (12, 12), now facing +X (east).
+	for s = 1, 4 do
+		local phi = math.rad(180 + 90 * s / 4)
+		local prevPhi = math.rad(180 + 90 * (s - 1) / 4)
+		local here = Layout.P(12 + 12 * math.cos(phi), 0, 24 + 12 * math.sin(phi))
+		local before = Layout.P(12 + 12 * math.cos(prevPhi), 0, 24 + 12 * math.sin(prevPhi))
+		local dir = if s == 4 then Vector3.xAxis else (here - before).Unit
+		table.insert(legs, { CF = CFrame.lookAt(here, here + dir), Speed = 6 })
+	end
+	-- Reverse round (12, 0): the nose swings north, the rear ends at the bay.
+	for s = 1, 3 do
+		local phi = math.rad(90 + 90 * s / 4)
+		local prevPhi = math.rad(90 + 90 * (s - 1) / 4)
+		local here = Layout.P(12 + 12 * math.cos(phi), 0, 12 * math.sin(phi))
+		local before = Layout.P(12 + 12 * math.cos(prevPhi), 0, 12 * math.sin(prevPhi))
+		-- Moving backwards: the truck faces away from the direction of travel.
+		table.insert(legs, { CF = CFrame.lookAt(here, here + (before - here).Unit), Speed = 4, Reverse = true })
+	end
+	table.insert(legs, { CF = Layout.TruckAtBay, Speed = 4, Reverse = true })
+end
+
+-- The angle (unwrapped, >= the start) the truck has reached at stop i.
+local function stopAngle(i: number): number
+	local a = Layout.StopAngle(i)
+	while a < JOIN_OUT do
+		a += 360
+	end
+	return a
+end
+
+-- Fixed drive legs. reverseIn: back into the stop (bins, with the reverse beeper)
+-- instead of pulling straight up.
 function Layout.RouteTo(fromStop: number, target: number | string, reverseIn: boolean?): { Leg }
 	local legs: { Leg } = {}
-	local onReturnSide = fromStop > Layout.OutboundStops
+	local at
+	if fromStop == 0 then
+		at = leaveDepot(legs)
+	else
+		at = stopAngle(fromStop)
+	end
 	if target == "Depot" then
-		if not onReturnSide then
-			-- Turn on the spot (only used if a day ends on the outbound side).
-			local z = Layout.StopZ(fromStop)
-			table.insert(legs, { CF = Layout.Facing(0.5, z + 7, -Vector3.xAxis), Speed = 7 })
-			table.insert(legs, { CF = Layout.Facing(Layout.ReturnLaneX, z, -Vector3.zAxis), Speed = 7 })
-		end
-		-- Straight in through the gate and nose-first into the bay; the truck is turned
-		-- round overnight (Layout.TruckAtBay) before the next shift.
-		table.insert(legs, { CF = Layout.Facing(Layout.ReturnLaneX, 40, -Vector3.zAxis), Speed = 18 })
-		table.insert(legs, { CF = Layout.Facing(-0.5, 18, -Vector3.zAxis), Speed = 9 })
-		table.insert(legs, { CF = Layout.TruckHome, Speed = 6 })
+		ringLegs(legs, at, JOIN_IN, RING_SPEED)
+		enterDepot(legs)
 		return legs
 	end
 	local stop = target :: number
-	if fromStop == 0 then
-		table.insert(legs, { CF = Layout.Facing(0, 28, Vector3.zAxis), Speed = 16 })
-	end
-	if not onReturnSide and not Layout.IsOutbound(stop) then
-		-- Up to the roundabout, once round the island, back down the west lane.
-		table.insert(legs, { CF = Layout.Facing(Layout.TruckLaneX, Layout.RoundaboutZ - 30, Vector3.zAxis), Speed = 18 })
-		-- Fine steps round the island; the driver runs them as one smooth curve.
-		for phi = 45, 300, 15 do
-			table.insert(legs, { CF = roundaboutPoint(phi), Speed = 11 })
-		end
-		table.insert(legs, { CF = Layout.Facing(Layout.ReturnLaneX, Layout.RoundaboutZ - 30, -Vector3.zAxis), Speed = 10 })
-	end
+	local goal = stopAngle(stop)
 	local stopCF = Layout.TruckAtStop(stop)
 	if reverseIn then
-		table.insert(legs, { CF = stopCF * CFrame.new(0, 0, -6), Speed = 24 })
+		-- Pull 6 studs past the stop, then back in with the beeper.
+		ringLegs(legs, at, goal + math.deg(6 / LANE), RING_SPEED)
 		table.insert(legs, { CF = stopCF, Speed = 4, Reverse = true })
 	else
-		table.insert(legs, { CF = stopCF, Speed = 22 })
+		ringLegs(legs, at, goal, RING_SPEED)
 	end
+	return legs
+end
+
+-- For test tooling: the full loop, from the depot once round and back in.
+function Layout.FullLoop(): { Leg }
+	local legs: { Leg } = {}
+	local at = leaveDepot(legs)
+	ringLegs(legs, at, JOIN_IN, RING_SPEED)
+	enterDepot(legs)
 	return legs
 end
 
@@ -278,6 +411,9 @@ DayConfig.Days = {
 		Extras = {
 			{ At = 2, House = 2, Spot = "yard", Find = "normal_bag" },
 			{ At = 6, House = 6, Spot = "alley", Find = "runner_bag" },
+			-- Hollow Towers (the tower block between stops 7 and 8): bags on the landings.
+			{ At = 7, House = 7, Spot = "tower1", Find = "normal_bag" },
+			{ At = 7, House = 7, Spot = "tower3", Find = "normal_bag" },
 		},
 		Pay = { Base = 60, Correct = 8, FalseAlarm = -6, CompactedAnomaly = -15 },
 	},
@@ -304,6 +440,8 @@ DayConfig.Days = {
 			{ At = 3, House = 3, Spot = "alley", Find = "radio_bag", Container = "bin", Stuck = true },
 			{ At = 5, House = 5, Spot = "yard", Find = "normal_bag", Fragile = true },
 			{ At = 8, House = 8, Spot = "alley", Find = "runner_bag" },
+			{ At = 7, House = 7, Spot = "tower2", Find = "normal_bag" },
+			{ At = 7, House = 7, Spot = "tower3", Find = "glowing_bag" },
 		},
 		Pay = { Base = 70, Correct = 10, FalseAlarm = -8, CompactedAnomaly = -20 },
 	},
@@ -637,7 +775,7 @@ local finds = {} -- [stop] = record from FindModels.Spawn
 local wallet = 0
 local owned = {} -- [scannerId] = true
 local charges = {} -- [scannerId] = charges left today
-local dayStart = { Wallet = 0, Owned = {} } -- restored by Replay
+local dayStart = { Wallet = 0, Owned = {}, Heap = { Stage = 0, Bags = 0 }, Load = nil :: any } -- restored by Replay
 local runLog = {} -- [day] = { Secured, Anomalies, Pay } of the last clock-out of that day
 local nightReveal = {} -- [day] = quarantine list of that day, shown as true forms overnight
 local escapedOn = {} -- [day] = variants of anomalies compacted that day (they break out)
@@ -658,6 +796,52 @@ local home = {
 	Result = nil :: any, -- the day's settlement, finished after the night
 }
 local shakenFor = {} -- [day] = fear-rate multiplier from a bad night before that day
+
+-- What is in the compactor, and the garbage heap it is unloaded onto (run memory only).
+-- Bags/Kinds: ordinary trash by label; Stuck: anomalies that were compacted (they don't
+-- come out when unloading and tear the compactor open overnight).
+local load = { Bags = 0, Kinds = {} :: { [string]: number }, Stuck = 0 }
+local heap = { Stage = 0, Bags = 0 }
+local unloadedToday = { Bags = 0, Kinds = {} :: { [string]: number } }
+local unloadPrompt = world.Hopper:FindFirstChild("UnloadPrompt") or Instance.new("ProximityPrompt")
+unloadPrompt.Name = "UnloadPrompt"
+unloadPrompt.ActionText = "Unload compactor"
+unloadPrompt.ObjectText = "Onto the heap"
+unloadPrompt.HoldDuration = 1.5
+unloadPrompt.MaxActivationDistance = 10
+unloadPrompt.RequiresLineOfSight = false
+unloadPrompt.Enabled = false
+unloadPrompt.Parent = world.Hopper
+
+local function addToLoad(entry)
+	if entry.Anomaly then
+		load.Stuck += 1
+	else
+		load.Bags += 1
+		load.Kinds[entry.Label] = (load.Kinds[entry.Label] or 0) + 1
+	end
+end
+
+-- Show the heap's piles up to the current stage and write the tally board.
+local function showHeap()
+	local f = world.Folder:FindFirstChild("Heap")
+	if not f then
+		return
+	end
+	for _, d in f:GetDescendants() do
+		local st = d:IsA("BasePart") and d:GetAttribute("HeapStage")
+		if st then
+			local on = st <= heap.Stage
+			d.Transparency = if on then (d:GetAttribute("ShowT") or 0) else 1
+			d.CanCollide = on
+		end
+	end
+	local board = f:FindFirstChild("HeapBoard")
+	local label = board and board:FindFirstChild("Label", true)
+	if label and label:IsA("TextLabel") then
+		label.Text = string.format("HEAP: %d BAG%s", heap.Bags, if heap.Bags == 1 then "" else "S")
+	end
+end
 HomeNight.Setup(world.Home)
 HomeNight.Reset(true)
 
@@ -673,11 +857,12 @@ local BREAKOUT_SECONDS = 3.5 -- extra time when something broke out of the compa
 
 -- Where yesterday's escaped anomalies stand and watch the route (no chasing: they
 -- vanish when you get close). Base frames on the ground, LookVector = where they face.
-local ESCAPE_SPOTS = {
-	Layout.Facing(22, 95, -Vector3.xAxis),
-	Layout.Facing(-24, 195, Vector3.xAxis),
-	Layout.Facing(0, Layout.RoundaboutZ, -Vector3.zAxis) * CFrame.new(0, 0.55, 0),
-}
+local function escapeSpot(deg: number): CFrame
+	-- On the grass inside the ring, looking out at the road.
+	local p = Layout.RingPos(deg, Layout.RingRadius - Layout.RoadHalf - Layout.WalkWidth - 4)
+	return CFrame.lookAt(p, p + Layout.RingOutward(deg))
+end
+local ESCAPE_SPOTS = { escapeSpot(150), escapeSpot(250), escapeSpot(330) }
 
 -- Totals over every day of this run (a replayed day counts once, with its latest result).
 local function runSummary()
@@ -745,9 +930,10 @@ local function anyDown(): boolean
 	return false
 end
 
--- Extras collectable right now (at their stop, not yet taken or decided).
+-- Extras collectable right now (not yet taken or decided): on foot, whenever the
+-- truck is parked somewhere on the ring.
 local function extraOpen(ex): boolean
-	return state ~= nil and state.Phase == "AtStop" and state.StopIndex == ex.Cfg.At and not ex.Picked and not ex.Decision
+	return state ~= nil and state.Phase == "AtStop" and not ex.Picked and not ex.Decision
 end
 
 local function shopOpen(): boolean
@@ -790,6 +976,9 @@ local function snapshot()
 		CarrierName = if mainCarrier() then mainCarrier().DisplayName else nil,
 		RepairDue = repairDue,
 		Shaken = shakenFor[state.Day] or 1,
+		Load = { Bags = load.Bags, Stuck = load.Stuck },
+		HeapBags = heap.Bags,
+		HeapStage = heap.Stage,
 		Home = if state.Phase == "Home"
 			then {
 				Threats = home.Threats,
@@ -829,6 +1018,8 @@ local function refreshPrompts()
 	local holding = next(carrying) ~= nil
 	world.CabPrompt.Enabled = not busy and not holding and not anyDown() and ((phase == "Depot" and repairDue <= 0) or (phase == "AtStop" and decided))
 	repairPrompt.Enabled = phase == "Depot" and repairDue > 0
+	unloadPrompt.Enabled = not busy and not holding and (phase == "Return" or phase == "Depot") and load.Bags > 0
+	unloadPrompt.ObjectText = string.format("%d bag%s onto the heap", load.Bags, if load.Bags == 1 then "" else "s")
 	repairPrompt.ObjectText = string.format("Torn open overnight — $%d", repairDue)
 	world.CabPrompt.ActionText = if phase == "Depot" then "Start route" elseif i >= count then "Return to depot" else "Drive to next stop"
 	local anyCarry = phase == "AtStop" and holding
@@ -1306,6 +1497,9 @@ function Actions.Decide(player: Player, choice: string)
 			table.insert(state.Quarantine, { Stop = 0, Find = ex.Cfg.Find, Number = ex.Number })
 		end
 	end
+	if choice == "Compact" then
+		addToLoad(rec.Entry)
+	end
 	if c.Conn then
 		c.Conn:Disconnect()
 	end
@@ -1372,7 +1566,9 @@ local function settleExtras(result)
 			end
 			table.insert(result.Rows, {
 				Extra = true,
-				Address = ex.Number .. " " .. dayCfg.Street .. (if ex.Cfg.Spot == "alley" then " (back)" else " (yard)"),
+				Address = if string.match(ex.Cfg.Spot, "^tower")
+					then "Hollow Towers, floor " .. string.sub(ex.Cfg.Spot, 6)
+					else ex.Number .. " " .. dayCfg.Street .. (if ex.Cfg.Spot == "alley" then " (back)" else " (yard)"),
 				Label = entry.Label,
 				Anomaly = entry.Anomaly,
 				Decision = ex.Decision,
@@ -1574,6 +1770,10 @@ local function finishDay(result, wakeHome: boolean)
 		end
 	end
 	result.Escaped = #escaped
+	result.Unloaded = { Bags = unloadedToday.Bags, Kinds = table.clone(unloadedToday.Kinds) }
+	result.HeapBags = heap.Bags
+	result.LoadLeft = load.Bags
+	result.Stuck = load.Stuck
 	result.Revealed = #secured
 	result.WokeHome = wakeHome
 	state.Phase = "Night" -- TourState knows Complete; the server holds it back for the night
@@ -1732,6 +1932,39 @@ function Actions.Repair(player: Player)
 		damage:Destroy()
 	end
 	fx("Repaired", { Cost = cost, By = player.DisplayName, Part = world.Hopper, Wallet = wallet })
+	refreshPrompts()
+	broadcast()
+	return true
+end
+
+-- Tip the compactor's load onto the heap (truck at the bay: end of the shift, or the
+-- next morning if it was forgotten). Only ordinary trash comes out; the heap grows one
+-- stage per unload that had any. An empty compactor changes nothing.
+function Actions.Unload(player: Player)
+	if not isCrew(player) then
+		return rejected("Unload", "not in the crew")
+	end
+	if busy or not state or (state.Phase ~= "Return" and state.Phase ~= "Depot") then
+		return rejected("Unload", "phase")
+	end
+	if not near(player, world.Hopper, 13) then
+		return rejected("Unload", "too far from the compactor")
+	end
+	if load.Bags <= 0 then
+		FxEvent:FireClient(player, { Kind = "UnloadEmpty", Stuck = load.Stuck })
+		return rejected("Unload", "empty")
+	end
+	local n, kinds = load.Bags, load.Kinds
+	heap.Bags += n
+	heap.Stage = math.min(WorldBuilder.HeapStages, heap.Stage + 1)
+	unloadedToday.Bags += n
+	for label, count in kinds do
+		unloadedToday.Kinds[label] = (unloadedToday.Kinds[label] or 0) + count
+	end
+	load.Bags = 0
+	load.Kinds = {}
+	showHeap()
+	fx("Unload", { Part = world.Hopper, Bags = n, Kinds = kinds, Stuck = load.Stuck, Heap = heap.Bags, By = player.DisplayName })
 	refreshPrompts()
 	broadcast()
 	return true
@@ -2106,6 +2339,18 @@ local function wakeNearbyFinds()
 			end
 		end
 	end
+	for _, ex in extras do
+		local bag = ex.Rec.Bag
+		if bag:GetAttribute("Active") == false and not ex.Decision and bag.Parent then
+			for _, p in crew do
+				local root = rootOf(p)
+				if root and (root.Position - bag.Position).Magnitude < WAKE_RADIUS then
+					bag:SetAttribute("Active", true)
+					break
+				end
+			end
+		end
+	end
 end
 
 local tickAcc = 0
@@ -2147,6 +2392,8 @@ local function newRun()
 	state = TourState.new(dayCfg, FindCatalog, currentDay)
 	home.Ending = false
 	HomeNight.Reset(true)
+	unloadedToday = { Bags = 0, Kinds = {} }
+	showHeap()
 	DepotPresenter.Reset()
 	-- Morning: last night's true forms are still behind the glass.
 	if nightReveal[currentDay - 1] then
@@ -2168,7 +2415,7 @@ local function newRun()
 	-- Extra pickups on foot for this day.
 	for k, exCfg in dayCfg.Extras or {} do
 		local entry = FindCatalog[exCfg.Find]
-		local rec = FindModels.Spawn("X" .. k, exCfg, entry, Layout.ExtraBase(exCfg.House, exCfg.Spot), Layout.LampPos(exCfg.House), world.Runtime)
+		local rec = FindModels.Spawn("X" .. k, exCfg, entry, Layout.ExtraBase(exCfg.House, exCfg.Spot), Layout.ExtraLamp(exCfg.House, exCfg.Spot), world.Runtime)
 		if entry.Variant == "runner" and rec.Shadow then
 			rec.Shadow:Destroy()
 			rec.Shadow = nil
@@ -2180,7 +2427,7 @@ local function newRun()
 		extras[k] = {
 			Rec = rec,
 			Cfg = exCfg,
-			Number = dayCfg.Stops[exCfg.House] and dayCfg.Stops[exCfg.House].Number or "?",
+			Number = if string.match(exCfg.Spot, "^tower") then "Hollow Towers" elseif dayCfg.Stops[exCfg.House] then dayCfg.Stops[exCfg.House].Number else "?",
 			Points = Layout.ExtraWaypoints(exCfg.House, exCfg.Spot),
 			Escapes = 0,
 		}
@@ -2211,7 +2458,13 @@ local function startDay(dayNumber: number)
 	currentDay = dayNumber
 	dayCfg = DayConfig.Days[dayNumber]
 	DepotPresenter.SetDay(dayCfg)
-	dayStart = { Wallet = wallet, Owned = table.clone(owned) }
+	load.Stuck = 0 -- whatever was stuck in the compactor broke out overnight
+	dayStart = {
+		Wallet = wallet,
+		Owned = table.clone(owned),
+		Heap = table.clone(heap),
+		Load = { Bags = load.Bags, Kinds = table.clone(load.Kinds), Stuck = 0 },
+	}
 	table.clear(charges)
 	for id in owned do
 		charges[id] = ScannerCatalog.ChargesPerDay
@@ -2233,6 +2486,10 @@ function Actions.Replay(player: Player)
 	-- Same day again, as it began: money and scanners from that morning.
 	wallet = dayStart.Wallet
 	owned = table.clone(dayStart.Owned)
+	-- The heap and the load go back to how they were that morning.
+	heap = table.clone(dayStart.Heap)
+	local l = dayStart.Load or { Bags = 0, Kinds = {}, Stuck = 0 }
+	load = { Bags = l.Bags, Kinds = table.clone(l.Kinds), Stuck = 0 }
 	startDay(currentDay)
 	return true
 end
@@ -2264,6 +2521,8 @@ function Actions.NewGame(player: Player)
 	table.clear(nightReveal)
 	table.clear(escapedOn)
 	table.clear(shakenFor)
+	heap = { Stage = 0, Bags = 0 }
+	load = { Bags = 0, Kinds = {}, Stuck = 0 }
 	startDay(1)
 	return true
 end
@@ -2285,6 +2544,9 @@ world.ClockPrompt.Triggered:Connect(function(p)
 end)
 world.ShopPrompt.Triggered:Connect(function(p)
 	Actions.OpenShop(p)
+end)
+unloadPrompt.Triggered:Connect(function(p)
+	Actions.Unload(p)
 end)
 repairPrompt.Triggered:Connect(function(p)
 	Actions.Repair(p)
@@ -2521,8 +2783,7 @@ if IS_STUDIO then
 				local rec = finds[state.StopIndex]
 				if rec then
 					-- Stand on the street side of the pickup.
-					local toStreet = if rec.BagBase.Position.X > Layout.Origin.X then -3 else 3
-					moveActor(CFrame.new(rec.BagBase.Position + Vector3.new(toStreet, 3, 0)))
+					moveActor(CFrame.new(rec.BagBase.Position + rec.BagBase.LookVector * 3 + Vector3.new(0, 3, 0)))
 				end
 			elseif where == "house" then
 				-- On the sidewalk opposite the window of house args[2], looking in.
@@ -2572,6 +2833,8 @@ if IS_STUDIO then
 				return Actions.Decide(p, name)
 			elseif name == "ClockOut" then
 				return Actions.ClockOut(p)
+			elseif name == "Unload" then
+				return Actions.Unload(p)
 			elseif name == "Counter" then
 				return Actions.Counter(p, args[2])
 			elseif name == "Sleep" then
@@ -2880,7 +3143,7 @@ local P = Layout.P
 
 local WorldBuilder = {}
 local WORLD_NAME = "GarbageManWorld"
-local BUILD_VERSION = 18
+local BUILD_VERSION = 19
 
 local C = {
 	Asphalt = Color3.fromRGB(34, 34, 37),
@@ -3486,7 +3749,7 @@ local function buildHouse(f, i, stop)
 	hp("Chimney", Vector3.new(1.6, 5, 1.6), -4, top + 3, 3, Color3.fromRGB(90, 52, 44), { Material = Enum.Material.Brick })
 
 	-- Front yard: path to the sidewalk, mailbox at the curb, street lamp.
-	local curbDepth = Layout.HouseX - Layout.CurbX
+	local curbDepth = Layout.CurbDepth(i)
 	local yardDepth = curbDepth - 3 - D / 2 -- from the front wall to the sidewalk edge
 	hp("Path", Vector3.new(3, 0.2, yardDepth), dx, 0.12, frontZ - yardDepth / 2, C.Sidewalk, { Material = Enum.Material.Concrete })
 	-- The long front garden: shrubs line the path, garden lights (some dead, one
@@ -3613,7 +3876,7 @@ local function buildHouse(f, i, stop)
 	folder(hf, "Scene")
 end
 
----------------------------------------------------------------- street
+---------------------------------------------------------------- street (ring road)
 local function tree(f, pos: Vector3, height: number)
 	part(f, "TreeTrunk", Vector3.new(1, height, 1), pos + Vector3.new(0, height / 2, 0), Color3.fromRGB(40, 32, 26), { Material = Enum.Material.Wood })
 	part(f, "TreeCrown", Vector3.new(7, 7, 7), pos + Vector3.new(0, height + 1.5, 0), Color3.fromRGB(20, 30, 20), {
@@ -3622,64 +3885,321 @@ local function tree(f, pos: Vector3, height: number)
 	})
 end
 
-local function buildRoundabout(f)
-	local zc = Layout.RoundaboutZ
-	local flat = CFrame.Angles(0, 0, math.rad(90)) -- cylinder axis up
-	local R, r = Layout.RoundaboutRadius, Layout.IslandRadius
-	part(f, "RoundaboutRing", Vector3.new(1, 2 * R, 2 * R), CFrame.new(P(0, -0.4, zc)) * flat, C.Asphalt, {
-		Material = Enum.Material.Asphalt,
-		Shape = Enum.PartType.Cylinder,
-	})
-	part(f, "RoundaboutCurb", Vector3.new(1, 2 * r + 1, 2 * r + 1), CFrame.new(P(0, -0.15, zc)) * flat, C.Sidewalk, {
-		Material = Enum.Material.Concrete,
-		Shape = Enum.PartType.Cylinder,
-	})
-	part(f, "RoundaboutIsland", Vector3.new(1, 2 * r, 2 * r), CFrame.new(P(0, 0.05, zc)) * flat, C.Grass, {
+-- The ring is built from RING_N straight pieces. Each piece is as long as the chord
+-- of its outer edge, so neighbours meet exactly at the outer corners (no gaps) and
+-- overlap a little on the inside; every other piece sits 0.01 higher so the overlap
+-- always has a clear winner (no flicker). 120 pieces: the polygon is within 0.05 studs
+-- of a true circle.
+local RING_N = 120
+
+local function inArc(deg: number, from: number?, to: number?): boolean
+	if not from or not to then
+		return true
+	end
+	deg %= 360
+	from %= 360
+	to %= 360
+	if from <= to then
+		return deg >= from and deg <= to
+	end
+	return deg >= from or deg <= to
+end
+
+local function ringBand(f, name, r0: number, r1: number, top: number, color: Color3, material: Enum.Material, skipFrom: number?, skipTo: number?, onlyFrom: number?, onlyTo: number?)
+	local step = 360 / RING_N
+	local half = math.pi / RING_N
+	local ao, ai = r1 * math.cos(half), r0 * math.cos(half)
+	local depth, mid = ao - ai, (ao + ai) / 2
+	local len = 2 * r1 * math.sin(half) + 0.02
+	for k = 0, RING_N - 1 do
+		local deg = (k + 0.5) * step
+		local skip = skipFrom ~= nil and inArc(deg, skipFrom, skipTo)
+		local only = onlyFrom == nil or inArc(deg, onlyFrom, onlyTo)
+		if only and not skip then
+			local y = top - 0.5 + (if k % 2 == 0 then 0.01 else 0)
+			local pos = Layout.RingPos(deg, mid, y)
+			local cf = CFrame.lookAt(pos, pos + Layout.RingOutward(deg))
+			part(f, name, Vector3.new(len, 1, depth), cf, color, { Material = material })
+		end
+	end
+end
+
+-- The depot road: from the gate north, widening into a mouth that meets the ring.
+local MOUTH_FROM, MOUTH_TO = Layout.EntranceAngle - 16, Layout.EntranceAngle + 16
+
+local function buildRingRoad(f)
+	local R, half, walk = Layout.RingRadius, Layout.RoadHalf, Layout.WalkWidth
+	-- One meadow under everything (inside and outside the ring).
+	part(f, "Meadow", Vector3.new(1, 2 * (Layout.BoundRadius + 20), 2 * (Layout.BoundRadius + 20)), CFrame.new(P(Layout.RingCenterXZ.X, -0.48, Layout.RingCenterXZ.Y)) * CFrame.Angles(0, 0, math.rad(90)), C.Grass, {
 		Material = Enum.Material.Grass,
 		Shape = Enum.PartType.Cylinder,
 	})
-	tree(f, P(0, 0.5, zc), 9)
-	-- Keep-right arrows on the island
-	for _, phi in { 0, 90, 180, 270 } do
-		local a = math.rad(phi)
-		local pos = P((r + 0.6) * math.sin(a), 1.3, zc - (r + 0.6) * math.cos(a))
-		local out = (pos - P(0, 1.3, zc)).Unit
-		plate(f, "RoundaboutArrow", Vector3.new(2.2, 1.4, 0.15), pos, out, Color3.fromRGB(20, 60, 140), "↺", Color3.fromRGB(240, 240, 240))
+	ringBand(f, "Asphalt", R - half, R + half, 0.1, C.Asphalt, Enum.Material.Asphalt)
+	ringBand(f, "SidewalkOuter", R + half, R + half + walk, Layout.SidewalkTop, C.Sidewalk, Enum.Material.Concrete)
+	ringBand(f, "SidewalkInner", R - half - walk, R - half, Layout.SidewalkTop, C.Sidewalk, Enum.Material.Concrete, MOUTH_FROM, MOUTH_TO)
+	-- The mouth of the depot road (asphalt fan up to the ring) and the road to the gate.
+	ringBand(f, "Asphalt", R - half - 30, R - half, 0.1, C.Asphalt, Enum.Material.Asphalt, nil, nil, MOUTH_FROM, MOUTH_TO)
+	local mouthZ = Layout.RingCenterXZ.Y + (R - half - 30) * math.cos(math.rad(16)) + 2
+	local roadLen = mouthZ - 24
+	part(f, "DepotRoad", Vector3.new(16, 1, roadLen), P(0, -0.4, 24 + roadLen / 2), C.Asphalt, { Material = Enum.Material.Asphalt })
+	for z = 28, mouthZ - 4, 8 do
+		part(f, "CentreLine", Vector3.new(0.35, 0.05, 4), P(0, 0.13, z), C.Line, { CanCollide = false })
 	end
-	-- Low wall and dark trees beyond the ring
-	part(f, "EndWall", Vector3.new(60, 2, 1), P(0, 1, zc + R + 6), Color3.fromRGB(70, 66, 62), { Material = Enum.Material.Brick })
-	for k = -2, 2 do
-		tree(f, P(k * 12, 0, zc + R + 12 + (k % 2) * 4), 10 + (k % 3))
+	-- Dashed centre line round the ring.
+	for k = 0, 89 do
+		local deg = k * 4 + 1
+		if not inArc(deg, Layout.EntranceAngle - 5, Layout.EntranceAngle + 5) then
+			local pos = Layout.RingPos(deg, R, 0.13)
+			part(f, "CentreLine", Vector3.new(0.35, 0.05, 4), CFrame.lookAt(pos, pos + Layout.RingTangent(deg)), C.Line, { CanCollide = false })
+		end
 	end
+	-- A give-way line where the depot road meets the ring, and a sign.
+	local gv = Layout.RingPos(Layout.EntranceAngle, R - half - 1.5, 0.13)
+	part(f, "GiveWay", Vector3.new(40, 0.05, 0.5), gv, Color3.fromRGB(220, 220, 220), { CanCollide = false })
+	local signPos = Layout.P(-14, 7.5, 60)
+	plate(f, "DepotSign", Vector3.new(12, 2.4, 0.2), signPos, Vector3.zAxis, C.Dark, "BAG BUSTERS DEPOT", Color3.fromRGB(250, 204, 21), nil, Enum.Font.GothamBlack)
+	part(f, "DepotSignPost", Vector3.new(0.4, 7.5, 0.4), Layout.P(-14, 3.75, 60.2), C.Fence)
+	-- A few street lamps along the inner side and at the mouth.
+	for _, deg in { 20, 60, 120, 160, 200, 240, 280, 320 } do
+		local base = Layout.RingPos(deg, R - half - 2.5, 0)
+		local out = Layout.RingOutward(deg)
+		part(f, "LampPole", Vector3.new(0.5, 12, 0.5), base + Vector3.new(0, 6, 0), Color3.fromRGB(45, 45, 48))
+		local head = part(f, "LampHead", Vector3.new(1.2, 0.4, 0.8), base + out * 1.3 + Vector3.new(0, 12, 0), C.Lamp, { Material = Enum.Material.Neon, CanCollide = false })
+		light(head, "PointLight", { Range = 28, Brightness = 1.1, Color = C.Lamp, Shadows = false })
+		f:SetAttribute("InnerLamps", (f:GetAttribute("InnerLamps") or 0) + 1)
+		head:SetAttribute("StreetLamp", true)
+	end
+end
+
+-- Playground on a free plot: sand, swings, a slide, a bench and one weak lamp.
+local function buildPlayground(f)
+	local g = folder(f, "Playground")
+	local h = Layout.PlotCF(Layout.PlaygroundPlot)
+	local function gp(name, size, x, y, z, color, props, rot)
+		return part(g, name, size, h * CFrame.new(x, y, z) * (rot or CFrame.identity), color, props)
+	end
+	local depth = Layout.HouseX - Layout.CurbX - 3 -- from the sidewalk to the plot centre
+	gp("Sand", Vector3.new(30, 0.2, 26), 0, 0.12, -2, Color3.fromRGB(120, 108, 84), { Material = Enum.Material.Sand })
+	gp("Path", Vector3.new(3, 0.2, depth - 11), 0, 0.12, -11 - (depth - 11) / 2, C.Sidewalk, { Material = Enum.Material.Concrete })
+	-- Fence with a gap for the path
+	for _, seg in { { -15, -1.8 }, { 1.8, 15 } } do
+		local len = seg[2] - seg[1]
+		gp("PlayFence", Vector3.new(len, 1.2, 0.2), (seg[1] + seg[2]) / 2, 0.8, -15, Color3.fromRGB(120, 60, 50))
+	end
+	for _, sx in { -15, 15 } do
+		gp("PlayFence", Vector3.new(0.2, 1.2, 26), sx, 0.8, -2, Color3.fromRGB(120, 60, 50))
+	end
+	gp("PlayFence", Vector3.new(30, 1.2, 0.2), 0, 0.8, 11, Color3.fromRGB(120, 60, 50))
+	-- Swing set (frame + two swings, one hangs crooked)
+	local metal = Color3.fromRGB(60, 70, 90)
+	for _, sx in { -8, 0 } do
+		for _, sz in { -1.6, 1.6 } do
+			gp("SwingLeg", Vector3.new(0.4, 8.4, 0.4), sx, 4, sz, metal, nil, CFrame.Angles(sz > 0 and -0.2 or 0.2, 0, 0))
+		end
+	end
+	gp("SwingBeam", Vector3.new(8.8, 0.4, 0.4), -4, 8, 0, metal)
+	for k, sx in { -6, -2 } do
+		local tilt = if k == 2 then CFrame.Angles(0.35, 0, 0.1) else CFrame.identity
+		for _, ox in { -0.7, 0.7 } do
+			gp("SwingChain", Vector3.new(0.1, 5.6, 0.1), sx + ox, 5.2, 0, Color3.fromRGB(150, 150, 150), { CanCollide = false }, tilt)
+		end
+		gp("SwingSeat", Vector3.new(1.8, 0.2, 0.8), sx, 2.4, if k == 2 then 1 else 0, Color3.fromRGB(40, 40, 40), nil, tilt)
+	end
+	-- Slide: ladder tower + chute
+	gp("SlideTower", Vector3.new(3, 5, 3), 7, 2.5, 3, Color3.fromRGB(150, 60, 40))
+	gp("SlideRoof", Vector3.new(3.6, 0.4, 3.6), 7, 7.5, 3, Color3.fromRGB(180, 150, 60))
+	for _, ox in { -1.3, 1.3 } do
+		gp("SlidePost", Vector3.new(0.3, 2.6, 0.3), 7 + ox, 6.2, 3 + ox, metal)
+	end
+	gp("SlideChute", Vector3.new(2, 0.3, 9), 7, 2.6, -3.7, Color3.fromRGB(190, 160, 60), nil, CFrame.Angles(math.rad(-30), 0, 0))
+	-- Sandbox with a forgotten bucket, a bench, a lamp near the sidewalk
+	gp("Sandbox", Vector3.new(6, 0.6, 6), -8, 0.3, -9, Color3.fromRGB(110, 80, 50), { Material = Enum.Material.Wood })
+	gp("SandboxSand", Vector3.new(5.4, 0.62, 5.4), -8, 0.32, -9, Color3.fromRGB(170, 150, 110), { Material = Enum.Material.Sand })
+	gp("Bucket", Vector3.new(0.8, 0.9, 0.8), -7, 1.05, -8.2, Color3.fromRGB(200, 40, 40), { Shape = Enum.PartType.Cylinder }, CFrame.Angles(0, 0, math.rad(90)))
+	gp("BenchSeat", Vector3.new(5, 0.3, 1.4), 9, 1.6, -10, Color3.fromRGB(90, 66, 44), { Material = Enum.Material.Wood })
+	gp("BenchBack", Vector3.new(5, 1.4, 0.3), 9, 2.4, -9.4, Color3.fromRGB(90, 66, 44), { Material = Enum.Material.Wood })
+	local pole = gp("LampPole", Vector3.new(0.5, 10, 0.5), -3, 5, -13, Color3.fromRGB(45, 45, 48))
+	local _ = pole
+	local head = gp("LampHead", Vector3.new(1, 0.4, 1), -3, 10.2, -13, C.Lamp, { Material = Enum.Material.Neon, CanCollide = false })
+	light(head, "PointLight", { Range = 22, Brightness = 0.8, Color = C.Lamp, Shadows = false })
+	CollectionService:AddTag(head, "GM_FlickerLamp")
+	plate(g, "PlaygroundSign", Vector3.new(6, 1.4, 0.2), (h * CFrame.new(-6, 3, -15.3)).Position, h.LookVector, Color3.fromRGB(40, 70, 40), "PLAYGROUND · CLOSED AT DUSK", Color3.fromRGB(230, 230, 210))
+end
+
+-- The tower block ("Hollow Towers"): three storeys you can walk into. A stair runs up
+-- along the east wall to floor 2 and along the west wall to floor 3; flat doors on the
+-- back wall; garbage bags stand on the landings (DayConfig extras "tower1".."tower3").
+local function buildTower(f)
+	local g = folder(f, "Tower")
+	local T = Layout.Tower
+	local t = Layout.TowerCF()
+	local W, D, FH = T.W, T.D, T.FloorH
+	local wallC = Color3.fromRGB(110, 106, 100)
+	local function tp(name, size, x, y, z, color, props, rot)
+		return part(g, name, size, t * CFrame.new(x, y, z) * (rot or CFrame.identity), color, props)
+	end
+	local top = FH * T.Floors
+	tp("TowerFloor", Vector3.new(W, 0.4, D), 0, 0.2, 0, Color3.fromRGB(70, 68, 64), { Material = Enum.Material.Concrete })
+	-- Outer walls: back and sides solid, front with a door and a window per floor.
+	tp("TowerBack", Vector3.new(W, top, 0.6), 0, top / 2, D / 2 - 0.3, wallC, { Material = Enum.Material.Brick })
+	for _, sx in { -1, 1 } do
+		tp("TowerSide", Vector3.new(0.6, top, D - 1.2), sx * (W / 2 - 0.3), top / 2, 0, wallC, { Material = Enum.Material.Brick })
+	end
+	local holes = { { X0 = -1.8, X1 = 1.8, Y0 = 0.4, Y1 = 7.6 } }
+	for fl = 1, T.Floors do
+		local y0 = (fl - 1) * FH
+		table.insert(holes, { X0 = -7.5, X1 = -4, Y0 = y0 + 3, Y1 = y0 + 6.5 })
+		table.insert(holes, { X0 = 4, X1 = 7.5, Y0 = y0 + 3, Y1 = y0 + 6.5 })
+		if fl > 1 then
+			table.insert(holes, { X0 = -1.4, X1 = 1.4, Y0 = y0 + 3, Y1 = y0 + 6 })
+		end
+	end
+	wallWithHoles(g, "TowerFront", t * CFrame.new(0, 0, -D / 2 + 0.3), W, top, 0.6, holes, wallC, { Material = Enum.Material.Brick })
+	for fl = 1, T.Floors do
+		local y0 = (fl - 1) * FH
+		for _, wx in { -5.75, 5.75 } do
+			local lit = (fl + (if wx > 0 then 1 else 0)) % 3 == 0
+			tp("TowerWindow", Vector3.new(3.5, 3.5, 0.15), wx, y0 + 4.75, -D / 2 + 0.25, if lit then Color3.fromRGB(150, 120, 80) else Color3.fromRGB(30, 38, 50), {
+				Material = if lit then Enum.Material.Neon else Enum.Material.Glass,
+				Transparency = if lit then 0.4 else 0.35,
+			})
+		end
+		if fl > 1 then
+			tp("StairWindow", Vector3.new(2.8, 3, 0.15), 0, y0 + 4.5, -D / 2 + 0.25, Color3.fromRGB(40, 48, 60), { Material = Enum.Material.Glass, Transparency = 0.35 })
+		end
+	end
+	-- Slabs between floors, each with a stairwell opening where its stair arrives.
+	local inner = W - 1.2
+	for fl = 2, T.Floors do
+		local y = (fl - 1) * FH
+		-- Stair to floor 2 arrives on the east side at the back; to floor 3 on the west at the front.
+		local east = fl == 2
+		local holeX0, holeX1 = if east then 4.6 else -inner / 2, if east then inner / 2 else -4.6
+		local holeZ0, holeZ1 = if east then -2 else -(D / 2 - 0.6), if east then D / 2 - 0.6 else 2
+		-- Slab = full width minus the hole: a strip beside the hole and the rest in front/behind it.
+		local sx0 = if east then -inner / 2 else -4.6
+		local sx1 = if east then 4.6 else inner / 2
+		tp("Slab", Vector3.new(sx1 - sx0, 0.5, D - 1.2), (sx0 + sx1) / 2, y, 0, Color3.fromRGB(90, 88, 84), { Material = Enum.Material.Concrete })
+		local rz0, rz1 = if east then -(D / 2 - 0.6) else 2, if east then -2 else D / 2 - 0.6
+		tp("Slab", Vector3.new(holeX1 - holeX0, 0.5, rz1 - rz0), (holeX0 + holeX1) / 2, y, (rz0 + rz1) / 2, Color3.fromRGB(90, 88, 84), { Material = Enum.Material.Concrete })
+		local _ = holeZ0 + holeZ1
+		-- Railing along the open side of the stairwell, open where the stair arrives.
+		local r0, r1 = if east then holeZ0 else -2.5, if east then 3.4 else holeZ1
+		tp("Railing", Vector3.new(0.2, 1.1, r1 - r0), if east then 4.5 else -4.5, y + 0.8, (r0 + r1) / 2, Color3.fromRGB(50, 50, 54))
+	end
+	tp("TowerRoof", Vector3.new(W + 0.6, 0.6, D + 0.6), 0, top + 0.3, 0, Color3.fromRGB(46, 44, 42))
+	-- Stairs: 12 steps of 0.75 per floor.
+	local function flight(y0: number, x: number, zFrom: number, zTo: number)
+		local n = 12
+		for s = 1, n do
+			local z = zFrom + (zTo - zFrom) * (s - 0.5) / n
+			local yTop = y0 + s * (FH / n)
+			tp("Step", Vector3.new(3, yTop - y0, math.abs(zTo - zFrom) / n + 0.05), x, y0 + (yTop - y0) / 2, z, Color3.fromRGB(100, 96, 90), { Material = Enum.Material.Concrete })
+		end
+	end
+	flight(0, 7, -5.4, 6.3) -- floor 1 -> 2, east wall, front to back
+	flight(FH, -7, 6.3, -5.4) -- floor 2 -> 3, west wall, back to front
+	-- Flat doors on the back wall of every floor, a weak bulb on every landing.
+	for fl = 1, T.Floors do
+		local y0 = (fl - 1) * FH + (if fl > 1 then 0.25 else 0.4)
+		for k, dx in { -3.2, 2.2 } do
+			tp("FlatDoor", Vector3.new(2.8, 6.6, 0.2), dx, y0 + 3.3, D / 2 - 0.7, Color3.fromRGB(70, 50, 40))
+			local num = tostring(fl) .. (if k == 1 then "A" else "B")
+			plate(g, "FlatNumber", Vector3.new(1, 0.6, 0.1), (t * CFrame.new(dx, y0 + 7.2, D / 2 - 0.82)).Position, -t.LookVector, Color3.fromRGB(200, 190, 160), num, Color3.fromRGB(30, 30, 30))
+		end
+		local bulb = tp("LandingBulb", Vector3.new(0.5, 0.5, 0.5), 0, (fl - 1) * FH + FH - 0.6, 3, Color3.fromRGB(255, 220, 170), { Material = Enum.Material.Neon, CanCollide = false, Shape = Enum.PartType.Ball })
+		light(bulb, "PointLight", { Range = 13, Brightness = 0.55, Color = Color3.fromRGB(255, 205, 150) })
+		if fl == 2 then
+			CollectionService:AddTag(bulb, "GM_FlickerLamp")
+		end
+	end
+	-- Entrance: canopy, sign, path to the sidewalk, lamp.
+	tp("Canopy", Vector3.new(5, 0.3, 2.4), 0, 8, -D / 2 - 1.2, Color3.fromRGB(46, 44, 42))
+	plate(g, "TowerSign", Vector3.new(7, 1.2, 0.2), (t * CFrame.new(0, 9, -D / 2 - 0.1)).Position, t.LookVector, C.Dark, "HOLLOW TOWERS", Color3.fromRGB(230, 220, 190))
+	local frontToCurb = (Layout.Tower.Setback + D / 2 - 6) - Layout.CurbX - 3 - D / 2
+	tp("Path", Vector3.new(4, 0.2, frontToCurb), 0, 0.12, -D / 2 - frontToCurb / 2, C.Sidewalk, { Material = Enum.Material.Concrete })
+	local head = tp("EntranceLamp", Vector3.new(0.6, 0.6, 0.6), 2.8, 7.4, -D / 2 - 0.5, Color3.fromRGB(255, 210, 150), { Material = Enum.Material.Neon, CanCollide = false })
+	light(head, "PointLight", { Range = 16, Brightness = 0.9, Color = Color3.fromRGB(255, 200, 140) })
+	-- Bins beside the entrance (clear of the door)
+	for _, bx in { -7.5, -4.6, 5.2 } do
+		tp("TowerBin", Vector3.new(2.6, 3.6, 2.6), bx, 1.8, -D / 2 - 2.5, Color3.fromRGB(44, 52, 48))
+	end
+end
+
+-- The garbage heap south of the depot: modular piles in stages 0..HEAP_STAGES. Stage 0
+-- is always there; GameServer shows stage k after the k-th unload with ordinary trash.
+-- Every pile carries HeapStage = k; hidden piles are fully transparent and don't collide.
+local HEAP_STAGES = 8
+WorldBuilder.HeapStages = HEAP_STAGES
+local function buildHeap(root)
+	local f = folder(root, "Heap")
+	local c = Layout.HeapCenter
+	local colors = {
+		Color3.fromRGB(36, 34, 30),
+		Color3.fromRGB(48, 44, 38),
+		Color3.fromRGB(22, 22, 24), -- bags
+		Color3.fromRGB(58, 52, 42),
+		Color3.fromRGB(70, 60, 44),
+	}
+	local n = 0
+	local function pile(stage: number, x: number, z: number, d: number, h: number, kind: string)
+		n += 1
+		local color = colors[(n * 7) % #colors + 1]
+		local p
+		if kind == "bag" then
+			p = part(f, "HeapBag", Vector3.new(d, h, d), CFrame.new(c + Vector3.new(x, h * 0.4, z)) * CFrame.Angles(0, n, 0.3), Color3.fromRGB(18, 18, 20), { Shape = Enum.PartType.Ball, Reflectance = 0.05 })
+		elseif kind == "box" then
+			p = part(f, "HeapCrate", Vector3.new(d, h, d * 0.8), CFrame.new(c + Vector3.new(x, h * 0.5, z)) * CFrame.Angles(0.3, n, 0.2), Color3.fromRGB(110, 90, 60), { Material = Enum.Material.Wood })
+		else
+			p = part(f, "HeapPile", Vector3.new(d, h, d * 0.9), CFrame.new(c + Vector3.new(x, h * 0.35, z)) * CFrame.Angles(0, n * 0.7, 0), color, { Shape = Enum.PartType.Ball, Material = Enum.Material.Ground })
+		end
+		p:SetAttribute("HeapStage", stage)
+		p:SetAttribute("ShowT", 0)
+		if stage > 0 then
+			p.Transparency = 1
+			p.CanCollide = false
+		end
+	end
+	-- Stage 0: a small base mound.
+	pile(0, 0, 0, 10, 4, "pile")
+	pile(0, 3, 2, 3, 2.6, "bag")
+	pile(0, -3, -1, 2.6, 2.2, "bag")
+	-- Each stage widens the base and raises the top.
+	for s = 1, HEAP_STAGES do
+		local r = 3 + s * 1.7
+		local count = 4 + math.floor(s / 2)
+		for k = 1, count do
+			local a = (k / count) * math.pi * 2 + s * 0.9
+			local x, z = math.cos(a) * r, math.sin(a) * r * 0.8
+			local kind = if (k + s) % 4 == 0 then "box" elseif (k + s) % 2 == 0 then "bag" else "pile"
+			local d = if kind == "pile" then 6 + s * 0.6 else 2.6 + (k % 2) * 0.6
+			local h = if kind == "pile" then 3 + s * 0.5 else 2.2
+			pile(s, x, z, d, h, kind)
+		end
+		pile(s, (s % 3 - 1) * 1.2, (s % 2) * 1.0 - 0.5, 9 - s * 0.4, 4 + s * 1.15, "pile")
+	end
+	-- A tally board facing the ring road (GameServer writes the count), lit by a flood.
+	local boardPos = c + Vector3.new(0, 4.5, -19)
+	plate(f, "HeapBoard", Vector3.new(10, 3, 0.2), boardPos, -Vector3.zAxis, C.Dark, "HEAP: 0 BAGS", Color3.fromRGB(250, 204, 21), nil, Enum.Font.GothamBlack)
+	part(f, "HeapBoardPost", Vector3.new(0.4, 4.5, 0.4), c + Vector3.new(0, 2.25, -18.8), C.Fence)
+	local flood = part(f, "HeapFlood", Vector3.new(1.6, 0.6, 1), c + Vector3.new(14, 12, -10), Color3.fromRGB(230, 230, 255), { Material = Enum.Material.Neon, CanCollide = false })
+	light(flood, "SpotLight", { Face = Enum.NormalId.Bottom, Range = 40, Angle = 80, Brightness = 1.4, Color = Color3.fromRGB(210, 215, 255) })
+	part(f, "HeapFloodPole", Vector3.new(0.5, 12, 0.5), c + Vector3.new(14, 6, -10), Color3.fromRGB(45, 45, 48))
 end
 
 local function buildStreet(root, day)
 	local f = folder(root, "Street")
-	local zc = Layout.RoundaboutZ
-	local zStart, zEnd = 24, zc
-	local len, mid = zEnd - zStart, (zStart + zEnd) / 2
-	part(f, "Asphalt", Vector3.new(16, 1, len), P(0, -0.4, mid), C.Asphalt, { Material = Enum.Material.Asphalt })
-	local walkEnd = zc - Layout.RoundaboutRadius + 2
-	local walkLen = walkEnd - zStart
-	part(f, "SidewalkE", Vector3.new(6, 1, walkLen), P(11, -0.2, zStart + walkLen / 2), C.Sidewalk, { Material = Enum.Material.Concrete })
-	part(f, "SidewalkW", Vector3.new(6, 1, walkLen), P(-11, -0.2, zStart + walkLen / 2), C.Sidewalk, { Material = Enum.Material.Concrete })
-	local grassLen = zc + 60 - zStart
-	local grassW = Layout.OuterX + 6 - 14
-	part(f, "GrassE", Vector3.new(grassW, 1, grassLen), P(14 + grassW / 2, -0.45, zStart + grassLen / 2), C.Grass, { Material = Enum.Material.Grass })
-	part(f, "GrassW", Vector3.new(grassW, 1, grassLen), P(-14 - grassW / 2, -0.45, zStart + grassLen / 2), C.Grass, { Material = Enum.Material.Grass })
-	part(f, "GrassEnd", Vector3.new(28, 1, 70), P(0, -0.45, zc + 35), C.Grass, { Material = Enum.Material.Grass })
-	for z = zStart + 6, zc - Layout.RoundaboutRadius - 3, 10 do
-		part(f, "CentreLine", Vector3.new(0.35, 0.05, 5), P(0, 0.13, z), C.Line, { CanCollide = false })
-	end
-	buildRoundabout(f)
+	buildRingRoad(f)
 	for i, stop in day.Stops do
 		buildHouse(f, i, stop)
 	end
-	-- Back gardens: a dark tree line behind both rows of houses.
-	local backX = Layout.HouseX + 22
-	for z = 50, zc, 25 do
-		tree(f, P(backX, 0, z), 9 + (z % 3))
-		tree(f, P(-backX, 0, z + 12), 9 + (z % 2))
+	buildPlayground(f)
+	buildTower(f)
+	-- Back gardens: a dark tree line behind the plots.
+	for deg = 0, 359, 13 do
+		if not inArc(deg, Layout.PlotAngles[Layout.TowerPlot] - 8, Layout.PlotAngles[Layout.TowerPlot] + 8) then
+			tree(f, Layout.RingPos(deg + (deg % 3), Layout.RingRadius + 72 + (deg % 5), 0), 9 + (deg % 3))
+		end
 	end
 end
 
@@ -4116,21 +4636,15 @@ end
 -- nobody can jump over the fences and out of the map.
 local function buildBounds(root)
 	local f = folder(root, "Bounds")
-	local H, zEnd, sx = 80, Layout.RoundaboutZ + 62, Layout.OuterX
-	local function wall(name, size, pos)
-		part(f, name, size, pos, Color3.new(0, 0, 0), { Transparency = 1, CastShadow = false, CanTouch = false })
+	local H, R, n = 80, Layout.BoundRadius, 48
+	local len = 2 * R * math.sin(math.pi / n) + 1
+	for k = 0, n - 1 do
+		local deg = (k + 0.5) * 360 / n
+		local pos = Layout.RingPos(deg, R, H / 2)
+		part(f, "Wall", Vector3.new(len, H, 1), CFrame.lookAt(pos, pos + Layout.RingOutward(deg)), Color3.new(0, 0, 0), { Transparency = 1, CastShadow = false, CanTouch = false })
 	end
-	-- Depot yard (fence line x -45..55, z -48..24)
-	wall("DepotWest", Vector3.new(1, H, 74), P(-45.5, H / 2, -12))
-	wall("DepotEast", Vector3.new(1, H, 74), P(55.5, H / 2, -12))
-	wall("DepotSouth", Vector3.new(102, H, 1), P(5, H / 2, -48.5))
-	-- Street (x -OuterX..OuterX from the gate to past the roundabout), joined to the yard at z 24
-	wall("JoinWest", Vector3.new(sx - 45, H, 1), P(-(45 + sx) / 2, H / 2, 24.5))
-	wall("JoinEast", Vector3.new(sx - 55, H, 1), P((55 + sx) / 2, H / 2, 24.5))
-	wall("StreetWest", Vector3.new(1, H, zEnd - 24), P(-sx - 0.5, H / 2, (24 + zEnd) / 2))
-	wall("StreetEast", Vector3.new(1, H, zEnd - 24), P(sx + 0.5, H / 2, (24 + zEnd) / 2))
-	wall("StreetEnd", Vector3.new(2 * sx + 2, H, 1), P(0, H / 2, zEnd + 0.5))
-	wall("Ceiling", Vector3.new(2 * sx + 2, 1, zEnd + 50), P(0, H, (zEnd - 50) / 2))
+	local c = Layout.RingCenterXZ
+	part(f, "Ceiling", Vector3.new(2 * R + 4, 1, 2 * R + 4), P(c.X, H, c.Y), Color3.new(0, 0, 0), { Transparency = 1, CastShadow = false, CanTouch = false })
 end
 
 -- What lies beyond the bounds: no grid tiles, no void. The template baseplate (if the
@@ -4158,42 +4672,25 @@ local function buildBackdrop(root)
 		end
 		return t
 	end
-	local sx, zEnd = Layout.OuterX + 5, Layout.RoundaboutZ + 67
-	-- Closed loop just outside the walls (x, z in level space)
-	local loop = {
-		Vector2.new(-50.5, -53.5),
-		Vector2.new(60.5, -53.5),
-		Vector2.new(60.5, 19.5),
-		Vector2.new(sx, 19.5),
-		Vector2.new(sx, zEnd),
-		Vector2.new(-sx, zEnd),
-		Vector2.new(-sx, 19.5),
-		Vector2.new(-50.5, 19.5),
-	}
 	local greens = { Color3.fromRGB(16, 26, 18), Color3.fromRGB(20, 32, 20), Color3.fromRGB(14, 22, 16), Color3.fromRGB(24, 34, 22) }
+	-- Closed belt of forest just outside the walls: undergrowth pieces + crowns.
+	local R0, nSeg = Layout.BoundRadius + 6, 40
+	local segLen = 2 * (R0 + 4) * math.sin(math.pi / nSeg) + 6
+	for k = 0, nSeg - 1 do
+		local deg = (k + 0.5) * 360 / nSeg
+		local pos = Layout.RingPos(deg, R0 + 4, 4.5)
+		part(f, "Undergrowth", Vector3.new(segLen, 9, 8), CFrame.lookAt(pos, pos + Layout.RingOutward(deg)), greens[3], with({ Material = Enum.Material.Grass }))
+	end
 	local n = 0
-	for k, a in loop do
-		local b = loop[k % #loop + 1]
-		local len = (b - a).Magnitude
-		local mid = (a + b) / 2
-		local dir = (b - a).Unit
-		local frame = CFrame.lookAt(P(mid.X, 0, mid.Y), P(b.X, 0, b.Y))
-		part(f, "Undergrowth", Vector3.new(7, 9, len + 7), frame * CFrame.new(0, 4.5, 0), greens[3], with({ Material = Enum.Material.Grass }))
-		local steps = math.max(1, math.floor(len / 8))
-		for s = 0, steps do
-			n += 1
-			local t = s / steps
-			local p = a + (b - a) * t
-			local jitter = ((n * 37) % 7 - 3) * 0.6
-			local d = 9 + (n * 13) % 7
-			local h = 6 + (n * 29) % 6
-			local side = Vector2.new(-dir.Y, dir.X) * jitter
-			local crown = part(f, "Crown", Vector3.new(d, d, d), P(p.X + side.X, h + d * 0.3, p.Y + side.Y), greens[n % #greens + 1], with({ Material = Enum.Material.Grass, Shape = Enum.PartType.Ball }))
-			local _ = crown
-		end
+	for deg = 0, 359, 2.4 do
+		n += 1
+		local d = 9 + (n * 13) % 7
+		local h = 6 + (n * 29) % 6
+		local r = R0 + 2 + ((n * 37) % 7) * 1.2
+		part(f, "Crown", Vector3.new(d, d, d), Layout.RingPos(deg, r, h + d * 0.3), greens[n % #greens + 1], with({ Material = Enum.Material.Grass, Shape = Enum.PartType.Ball }))
 	end
 	-- Water tower behind the east houses
-	local wt = P(sx + 28, 0, 210)
+	local wt = Layout.RingPos(35, Layout.BoundRadius + 40, 0)
 	for _, o in { Vector3.new(4, 0, 4), Vector3.new(-4, 0, 4), Vector3.new(4, 0, -4), Vector3.new(-4, 0, -4) } do
 		part(f, "TowerLeg", Vector3.new(0.8, 34, 0.8), wt + o + Vector3.new(0, 17, 0), Color3.fromRGB(40, 42, 46), cheap)
 	end
@@ -4201,7 +4698,7 @@ local function buildBackdrop(root)
 	local sign = part(f, "TowerSign", Vector3.new(0.2, 3, 10), wt + Vector3.new(-7.05, 39, 0), Color3.fromRGB(70, 74, 78), cheap)
 	label(sign, Enum.NormalId.Left, "HOLLOW LANE", Color3.fromRGB(170, 170, 160), Enum.Font.GothamBlack)
 	-- Radio mast beyond the roundabout, its warning light blinking (GM_RedBlink)
-	local mast = P(-30, 0, zEnd + 40)
+	local mast = Layout.RingPos(140, Layout.BoundRadius + 45, 0)
 	part(f, "Mast", Vector3.new(1.2, 70, 1.2), mast + Vector3.new(0, 35, 0), Color3.fromRGB(46, 46, 50), cheap)
 	for k = 1, 3 do
 		part(f, "MastBrace", Vector3.new(6 - k * 1.4, 0.4, 0.4), mast + Vector3.new(0, k * 18, 0), Color3.fromRGB(46, 46, 50), cheap)
@@ -4222,6 +4719,7 @@ function WorldBuilder.Build(day)
 	root:SetAttribute("BuildVersion", BUILD_VERSION)
 	buildDepot(root, day)
 	buildStreet(root, day)
+	buildHeap(root)
 	buildBounds(root)
 	buildBackdrop(root)
 	buildHome(root)
@@ -5095,9 +5593,9 @@ function TruckDriver:_run(start: CFrame, run, isCancelled): (boolean, CFrame)
 	return true, final
 end
 
--- Drive along `legs`; `onLeg(leg)` fires as each leg starts. Returns false if cancelled.
--- Consecutive forward legs are driven as one continuous run (see _run). Reverse legs
--- ease in and out on their own (smootherstep), so the body settles level in between.
+-- Drive along `legs`; `onLeg(leg)` fires as each run starts. Returns false if cancelled.
+-- Consecutive legs in the same direction (forward or reverse) are driven as one
+-- continuous run (see _run), so curves flow instead of stopping at every waypoint.
 function TruckDriver:Drive(legs, onLeg, isCancelled)
 	local level = self.Model:GetPivot()
 	local k = 1
@@ -5106,56 +5604,22 @@ function TruckDriver:Drive(legs, onLeg, isCancelled)
 			self:SetReverse(false)
 			return false
 		end
-		if not legs[k].Reverse then
-			local run = {}
-			while k <= #legs and not legs[k].Reverse do
-				if onLeg then
-					onLeg(legs[k])
-				end
-				table.insert(run, legs[k])
-				k += 1
-			end
-			self:SetReverse(false)
-			local ok, final = self:_run(level, run, isCancelled)
-			if not ok then
-				return false
-			end
-			level = final
-			continue
+		local reverse = legs[k].Reverse == true
+		local run = {}
+		while k <= #legs and (legs[k].Reverse == true) == reverse do
+			table.insert(run, legs[k])
+			k += 1
 		end
-		local leg = legs[k]
-		k += 1
 		if onLeg then
-			onLeg(leg)
+			onLeg(run[1]) -- once per run (the reverse beeper starts once)
 		end
-		self:SetReverse(true)
-		local from = level
-		local to = leg.CF
-		local dist = (to.Position - from.Position).Magnitude
-		local dur = math.max(0.8, dist / leg.Speed)
-		local t = 0
-		local last = from
-		while t < dur do
-			t += RunService.Heartbeat:Wait()
-			if isCancelled() then
-				self:SetReverse(false)
-				return false
-			end
-			local u = math.clamp(t / dur, 0, 1)
-			local a = u * u * u * (u * (u * 6 - 15) + 10)
-			-- Acceleration along the path (studs/s^2) from the smootherstep's 2nd derivative.
-			local accel = dist / (dur * dur) * (120 * u ^ 3 - 180 * u ^ 2 + 60 * u)
-			local dir = if leg.Reverse then -1 else 1
-			local pitch = math.clamp(accel * dir * PITCH_PER_ACCEL, -MAX_PITCH, MAX_PITCH)
-			local cf = from:Lerp(to, a)
-			local forward = (cf.Position - last.Position):Dot(cf.LookVector)
-			self.WheelAngle -= forward / WHEEL_RADIUS
-			last = cf
-			self:Pose(cf, pitch)
-			self:_seatRiders()
+		self:SetReverse(reverse)
+		local ok, final = self:_run(level, run, isCancelled)
+		if not ok then
+			self:SetReverse(false)
+			return false
 		end
-		self:Pose(to, 0)
-		level = to
+		level = final
 	end
 	self:SetReverse(false)
 	return true
@@ -6668,6 +7132,9 @@ local function objectiveFor(s): string?
 		if s.ShopOpen then
 			return "Supply counter is open (left of the yard). Then board the truck at the cab door."
 		end
+		if s.Load and s.Load.Bags > 0 then
+			return string.format("Yesterday's load (%d bag%s) is still in the truck: unload it at the rear, or just board the cab door to start the route.", s.Load.Bags, if s.Load.Bags == 1 then "" else "s")
+		end
 		return "Board the truck: use the cab door to start the route."
 	elseif s.Phase == "Driving" then
 		return if s.Target == "Depot" then "Returning to the depot…" else ("Driving to stop " .. tostring(s.Target) .. "…")
@@ -6686,6 +7153,9 @@ local function objectiveFor(s): string?
 		end
 		return head .. "Back to the cab. Drive to the next stop." .. extra
 	elseif s.Phase == "Return" then
+		if s.Load and s.Load.Bags > 0 then
+			return string.format("Back at the depot. Unload the compactor at the truck's rear (%d bag%s onto the heap), then the quarantine window and the time clock.", s.Load.Bags, if s.Load.Bags == 1 then "" else "s")
+		end
 		return "Walk to the quarantine window. Then clock out at the time clock."
 	elseif s.Phase == "Home" and s.Home and not s.Home.Ending then
 		if #s.Home.Threats == 0 then
@@ -6770,6 +7240,16 @@ local function fillReport(s)
 	end
 	if (r.ExtrasCollected or 0) > 0 then
 		summary.Text ..= string.format("\nExtra pickups collected on foot: %d", r.ExtrasCollected)
+	end
+	if r.Unloaded and r.Unloaded.Bags > 0 then
+		local parts = {}
+		for label, count in r.Unloaded.Kinds do
+			table.insert(parts, string.format("%d× %s", count, label))
+		end
+		table.sort(parts)
+		summary.Text ..= string.format("\nUnloaded onto the heap: %d bag%s (%s) · Heap: %d", r.Unloaded.Bags, if r.Unloaded.Bags == 1 then "" else "s", table.concat(parts, ", "), r.HeapBags or 0)
+	elseif (r.LoadLeft or 0) > 0 then
+		summary.Text ..= string.format("\nNot unloaded: %d bag%s still in the compactor", r.LoadLeft, if r.LoadLeft == 1 then "" else "s")
 	end
 	if r.Home and r.Home.Threats > 0 then
 		summary.Text ..= string.format("\nNight at home: %d / %d countered ($%d spent)", r.Home.Countered, r.Home.Threats, r.Home.Spent)
@@ -7269,6 +7749,27 @@ FxEvent.OnClientEvent:Connect(function(data)
 	local kind = data.Kind
 	if kind == "Night" then
 		task.spawn(nightCinematic, data)
+	elseif kind == "Unload" then
+		playAt(data.Part, Sounds.Compact, 0.8, 2)
+		task.delay(0.35, function()
+			playAt(data.Part, Sounds.BagRustle, 0.7, 1.5)
+		end)
+		slamBlade(data.Part)
+		local parts = {}
+		for label, count in data.Kinds or {} do
+			table.insert(parts, string.format("%d× %s", count, label))
+		end
+		table.sort(parts)
+		local msg = string.format("[%d bag%s onto the heap: %s. Heap: %d]", data.Bags or 0, if data.Bags == 1 then "" else "s", table.concat(parts, ", "), data.Heap or 0)
+		if (data.Stuck or 0) > 0 then
+			msg ..= " [Something stays inside. The blade won't close all the way.]"
+			task.delay(1.2, function()
+				shake(0.4, 0.3)
+			end)
+		end
+		subtitle(msg, 5)
+	elseif kind == "UnloadEmpty" then
+		subtitle(if (data.Stuck or 0) > 0 then "[Nothing comes out. Something inside holds on.]" else "[The compactor is empty.]", 3)
 	elseif kind == "HomeStart" then
 		task.spawn(homeStart, data)
 	elseif kind == "HomeCountered" then
@@ -7974,6 +8475,9 @@ local function guideTarget(): BasePart?
 	local truck = world:FindFirstChild("Truck")
 	local cab = truck and truck:FindFirstChild("CabDoor")
 	local rear = truck and truck:FindFirstChild("Hopper")
+	if s.Phase == "Return" and s.Day == 1 and s.Load and s.Load.Bags > 0 then
+		return rear
+	end
 	if s.Phase == "Depot" then
 		if (s.RepairDue or 0) > 0 then
 			return rear
