@@ -1,0 +1,55 @@
+# Entscheidungen — Garbage Man: Do Not Compact
+
+Festgehaltene Entscheidungen, neueste unten. Was hier steht, gilt, bis es ausdrücklich geändert wird. Offene Wünsche stehen in [ROADMAP.md](ROADMAP.md).
+
+## Grundregeln (Start-Prompt, 06.12.2026)
+
+| # | Entscheidung | Status |
+|---|---|---|
+| G1 | Spielertexte auf Englisch, Kommunikation und Doku auf Deutsch. | gilt |
+| G2 | Keine fremden Places ändern; keine Toolbox-Modelle mit unbekannten Skripten. | gilt |
+| G3 | Nichts veröffentlichen. Veröffentlichen macht nur der Besitzer selbst (*File → Publish to Roblox*). | gilt |
+| G4 | Kein DataStore (keine dauerhafte Speicherung). | gilt (bestätigt 07.12.) |
+| G5 | Keine Verfolgungs-KI. | gilt |
+| G6 | Kein freies Fahren, der Truck fährt per Autopilot. | gilt (bestätigt 07.12.), siehe FR-1 |
+| G7 | Kein Shop, kein Koop. | **aufgehoben** am 06.12. (siehe E1) |
+
+## Spielmechanik
+
+| # | Datum | Entscheidung |
+|---|---|---|
+| E1 | 06.12. | Shop mit Scannern und Koop für 2 Spieler sind erlaubt. Geld gibt es nur pro laufendem Spiel. |
+| E2 | 06.12. | Angst-Leiste voll → man erstarrt. Im Koop kann der Partner helfen („Help up“). Hilft niemand, folgt ein Blackout: Der Tag endet, bisher Entschiedenes zählt, man wacht zuhause auf. |
+| E3 | 06.12. | Taschenlampe auf **L**, mit Akku, der jeden Morgen wieder voll ist. Extras zu Fuß und der Sack mit Beinen (erstarrt im Lichtkegel). |
+| E4 | 06.12. | Roadmap-Reihenfolge: Phase C = größere Nachbarschaft, Phase D = selbst fahren als Option neben dem Autopiloten. Phase D braucht eine ausdrückliche Freigabe. |
+| E5 | 07.12. | **Nacht zuhause:** Die Crew wird wirklich nach Hause teleportiert. Jede Anomalie hat dort ein Gegenmittel, das Geld kostet. Was nicht bekämpft wird, löst einen kurzen Jumpscare aus. |
+| E6 | 07.12. | **Gesicherte Anomalien** (Quarantäne) kommen **nicht** mit nach Hause, nur verdichtete oder verpasste. |
+| E7 | 07.12. | Beutel lassen sich an **allen** offenen Häusern zu Fuß abholen, solange der Truck parkt. Der Truck überspringt erledigte Häuser. |
+| E8 | 07.12. | Normale Säcke klappern beim Tragen, Anomalien rascheln nur. Das ist ein Hinweis zum Hinhören. |
+
+## Ringstraße (07.12.2026)
+
+| # | Entscheidung |
+|---|---|
+| R1 | **Backup:** Variante (b), ein Git-Repo für `GarbageMan/`. Commit `bb5a3b4` auf `main` entspricht der Roblox-Place-Version 51. Der Umbau läuft auf Branch `ring-road`. |
+| R2 | **Sonderplätze:** nur Spielplatz und Hochhaus, kein Baugrundstück. Das ergibt 12 Grundstücke. |
+| R3 | Häuser bleiben **eigenständig**, es bleibt bei **10 Stopps** (keine Hauspaare). |
+| R4 | **Abladen** ist eine eigene Aktion „Unload compactor“. Gezählt werden Anzahl **und Art** der abgeladenen Säcke. Eine leere Entladung zählt nicht, dieselbe Ladung nur einmal. |
+| R5 | Verdichtete Anomalien kommen beim Abladen nicht mit heraus und brechen nachts wie bisher aus. Abladen geht am Ende der Schicht oder am nächsten Morgen. |
+| R6 | Der Müllberg wächst pro Entladung um eine Stufe (8 Stufen). Er bleibt über die Tage eines Runs erhalten; Replay setzt auf den Morgen zurück, New Game auf 0. Keine neue dauerhafte Speicherung. |
+| R7 | „Befahrbar“ heißt weiterhin **Autopilot**. |
+| R8 | Hochhaus **begehbar mit 3 Etagen**; die Beutel dort laufen über das Extra-System. |
+| R9 | Keine zweite Map; funktionierende Systeme werden umgebaut, nicht ersetzt. Der Original-Place wird nicht veröffentlicht. |
+
+## Aussehen und Technik
+
+| # | Datum | Entscheidung |
+|---|---|---|
+| T1 | 07.12. | Firmenname **BAG BUSTERS · Paranormal Waste Removal · Night Shift** mit eigenem Logo, trotz Hinweis auf die Ähnlichkeit zu einer bekannten Marke. |
+| T2 | 07.12. | Licht: `LightingStyle = Realistic`, kühles Color Grading. Die Spielfigur leuchtet nicht selbst, nur die Taschenlampe gibt Licht. |
+| T3 | 07.12. | Pfeilpfad als Wegweiser am Anfang: einsteigen, erster Beutel, erster Shopbesuch. |
+| T4 | 07.12. | Kamera im Truck: In der Ego-Sicht bleibt man in der Ego-Sicht und schaut nach vorn. In der 3rd-Person übernimmt eine eigene Verfolgerkamera hinter dem Truck (Zoom 16–60, drehen mit der rechten Maustaste). |
+| T5 | 07.12. | Die Taschenlampe ist ein Modell in der rechten Hand; der Arm hebt sich und zielt in Blickrichtung. |
+| T6 | 07.12. | Das Haus hat 6 Fenster, vorbereitet für eine spätere Fenster-Anomalie (FR-2). |
+| T7 | 07.12. | Code-Backup auf GitHub (privat): https://github.com/M45732/roblox-garbage-man, Branches `main` und `ring-road`. Gepusht wird nur auf Wunsch. |
+| T8 | – | Gespeichert wird nur auf Wunsch (*Save to Roblox*, neue Place-Version), veröffentlicht wird nie automatisch. |

@@ -2,6 +2,8 @@
 
 Horror-Prototyp in Luau: Deponie → Mülltour über die Ringstraße Hollow Lane (10 Häuser, Spielplatz, Hochhaus) → Deponie. Zwei Tage, Scanner-Shop, Ton, Koop für 2 Spieler.
 
+Weitere Dokumente: [ROADMAP.md](ROADMAP.md) (Plan, Feature-Requests, Risiken) · [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md) (festgehaltene Entscheidungen) · [ANOMALIEN.md](ANOMALIEN.md) (alle Anomalien mit Eigenschaften und Gegenmitteln).
+
 ## Starten
 
 1. Den Place in Roblox Studio öffnen. Alles ist bereits eingebaut: `Workspace.GarbageManWorld`, `ServerScriptService.GameServer`, `StarterPlayerScripts.GarbageManClient` und `ReplicatedStorage.GarbageMan`.

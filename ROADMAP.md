@@ -1,0 +1,122 @@
+# Roadmap — Garbage Man: Do Not Compact
+
+Stand: 07.12.2026, Build 21, Branch `ring-road`. Entscheidungen mit Datum stehen in [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md), alle Anomalien in [ANOMALIEN.md](ANOMALIEN.md).
+
+Status: ✅ fertig · 🔧 in Arbeit / offen · 💡 Idee · ⛔ ausgeschlossen (nur nach ausdrücklicher Freigabe)
+
+## Bisher erledigt
+
+| Phase | Inhalt | Status |
+|---|---|---|
+| A — Prototyp | Tag 1: Route mit 10 Stopps, Autopilot-Truck, Presse vs. Quarantäne, Fensterszenen, Schichtbericht | ✅ |
+| B — Ausbau | Tag 2, Scanner-Shop, Sounds, 2-Spieler-Koop (Crew, 2 Sitze, Wiederbeleben), Angst-Leiste, Taschenlampe, Extras zu Fuß, Sack mit Beinen | ✅ |
+| Nacht | wahre Gestalten hinter Glas, Ausbrüche, Reparatur | ✅ |
+| Zuhause | Teleport nach Hause, Gegenmittel gegen Geld, Jumpscare, „shaken“ am Folgetag | ✅ |
+| C — Größere Nachbarschaft | Ringstraße mit 12 Grundstücken, Spielplatz, begehbares Hochhaus, Depot-Einfahrt, Abladen auf den Müllberg | ✅ (Branch `ring-road`) |
+| Polish 07.12. | BAG-BUSTERS-Look, Pfeilpfad, Realistic-Licht, Verfolgerkamera im Truck, Flackern behoben, Fenster im Haus, Taschenlampe in der Hand | ✅ |
+
+## Als Nächstes (Vorschlag, Reihenfolge offen)
+
+1. 🔧 **Selbst ansehen und spielen:** Kamera, Taschenlampe, Fenster und Ringstraße sind nur per Skript geprüft (Studio liefert keine Screenshots).
+2. 🔧 **Koop mit 2 echten Clients testen** (*Test → Clients and Servers*), auch das Wiederbeleben.
+3. 🔧 **`ring-road` nach `main` übernehmen**, sobald der Stand passt.
+4. 💡 **Fenster-Anomalie zuhause** (siehe unten). Das Haus ist dafür vorbereitet.
+5. 💡 **Tag 3** mit neuen Mechaniken (siehe unten).
+6. 💡 **Veröffentlichen** (nur durch dich: *File → Publish to Roblox*).
+
+## Feature-Requests
+
+### FR-1 Selbst fahren (Phase D) — ⛔ noch nicht freigegeben
+
+Wunsch: den Müllwagen selbst steuern statt nur Autopilot. Freies Fahren ist seit dem Start-Prompt ausgeschlossen und muss ausdrücklich freigegeben werden. Bei der Ringstraße hast du am 07.12. entschieden: weiterhin Autopilot.
+
+**Mögliche Varianten**
+
+| Variante | Beschreibung | Aufwand | Einschätzung |
+|---|---|---|---|
+| A — Optionaler Fahrmodus | Autopilot bleibt Standard. Der Fahrer kann auf „Manuell“ schalten (Gas, Bremse, Lenken); zum Einparken an Tonne und Bucht übernimmt eine Einparkhilfe. | mittel–hoch | **Empfehlung**: geringstes Risiko für die bestehende Spielmechanik |
+| B — Spurgebunden | Der Truck bleibt auf der Ring-Spur. Der Spieler steuert nur Tempo, Halten und Rückwärtsfahren; Lenken übernimmt das Spiel. | mittel | sicher, aber weniger „echtes Fahren“ |
+| C — Volles freies Fahren | physikalisches Fahrzeug (VehicleSeat oder Constraints), überall frei | hoch | größte Freiheit, größtes Risiko |
+
+**Risiken**
+
+- **Physik und Stabilität:** Der Truck ist heute verankert und wird per CFrame bewegt. Mit Physik kann er an Bordsteinen hängen bleiben, kippen, durch Teile rutschen oder in Häuser fahren. Nötig wären ein Reset-Knopf, ein Tempolimit, unsichtbare Leitplanken und ein niedriger Schwerpunkt.
+- **Spielmechanik hängt am Einparken:** Abholen, Rückwärtssetzen an Tonnen, Quarantäne-Container links und rechts, Entladebucht und Heck-Aktionen gehen alle von einer exakten Parkposition aus. Mit freiem Fahren braucht jeder Stopp eine Zone mit Einschnappen oder Einparkhilfe, sonst sind Aktionen unerreichbar.
+- **Koop und Netzwerk:** Der Fahrer braucht die Netzwerk-Ownership. Der Beifahrer sieht den Truck dann mit Verzögerung; Ruckeln und Abstand zwischen Figur und Sitz sind möglich. Offen ist auch, was passiert, wenn der Fahrer aussteigt, ins Spiel kommt oder geht oder erstarrt.
+- **Kamera:** Die neue Verfolgerkamera ist für den Autopiloten gebaut. Beim Selbstfahren braucht es eine andere Dämpfung, sonst wird einem übel und die Sicht nach hinten beim Rückwärtsfahren ist schlecht.
+- **Balance und Angst:** Die Angst-Leiste sinkt im Fahrerhaus. Wer langsam fährt, kann sich ausruhen. Die Route ist nicht mehr festgelegt, Tipps und Pfeilpfad müssten angepasst werden.
+- **Horror-Tempo:** Der Autopilot erzwingt ruhige Fahrten, freie Steuerung kann Spannung und Timing der Szenen zerstören (Fensterszenen, Ausbrüche am Morgen).
+- **Steuerung:** Tastatur, Gamepad und Touch brauchen je eigene Belegung. Auf dem Handy ist Lenken plus Kamera schwer.
+- **Aufwand und Folgefehler:** TruckDriver, Route (Layout), Abhol- und Stopp-Logik (TourState) und Tests müssten umgebaut werden. Der funktionierende Autopilot darf nicht kaputtgehen.
+
+**Vorschlag:** zuerst Variante B oder A als Prototyp auf eigenem Branch, nur auf dem Ring, mit Einparkhilfe an Stopps und Bucht. Autopilot bleibt Standard und Fallback.
+
+### FR-2 Fenster-Anomalie zuhause — 💡
+
+Etwas steht nachts draußen vor einem der 6 Fenster und schaut herein. Gegenmittel zum Beispiel: Vorhang zuziehen, ohne hinzusehen.
+
+- **Vorbereitet:** Tag `GM_HomeWindow` mit `WindowId` und `OutsideCF`, dazu ein versteckter `WindowCurtain` je Fenster (WorldBuilder.buildHome).
+- **Noch offen:**
+  - Spur am Fundort
+  - Art und Scanner (neue Art oder Spectral?)
+  - Hinweis im Fenster eines Hauses an der Route
+  - wahre Gestalt
+  - Preis
+  - an welchem Tag sie vorkommt
+- **Risiken:**
+  - Die Fenster liegen außen, jemand muss sie aktiv anschauen. Der Hinweis muss deutlich genug sein, ohne den Schreck vorwegzunehmen.
+  - Die Gestalt draußen braucht Licht (Mondlicht oder Lampe), sonst sieht man sie in Realistic nicht.
+
+### FR-3 Tag 3 — 💡
+
+Ideen aus früheren Runden:
+- **Lügende Fenster:** Die Fensterszene passt nicht zum Beutel.
+- **Doppel-Anomalien:** zwei Arten in einem Sack, nur ein Scanner zeigt sie.
+- **Wiederkehrende Anomalien:** Ausgebrochene sitzen wieder in einer Tonne.
+- **Verschobene Straße:** ein Haus steht plötzlich woanders, oder die Hausnummer stimmt nicht.
+
+Risiko: Mehr Täuschung kann sich unfair anfühlen. Jede neue Regel braucht einen lesbaren Hinweis.
+
+### FR-4 Dauerhafter Fortschritt (DataStore) — ⛔ ausgeschlossen
+
+Geld, Scanner und Müllberg sind nur im Speicher eines laufenden Spiels. Bei der Ringstraße hast du entschieden: keine neue dauerhafte Speicherung.
+
+Risiken, falls doch gewünscht:
+- Datenverlust oder Duplikate bei Abstürzen
+- API-Limits
+- eine Migration bei jeder Änderung am Spielstand
+- Testen braucht veröffentlichte Places
+
+### FR-5 Verfolgungs-KI — ⛔ ausgeschlossen
+
+Ausgebrochene Anomalien schauen nur zu und verschwinden bei Annäherung.
+
+Risiken, falls doch gewünscht:
+- Pfadsuche auf der Karte
+- Fairness gegenüber dem Angst- und Erstarren-System
+- Koop-Synchronisierung
+
+### FR-6 Mehr als 2 Spieler — 💡
+
+Truck, Sitze, Quarantäne-Container, Wiederbeleben und Balance sind für 2 Spieler gebaut.
+
+Risiken:
+- Mit mehr Spielern sind Stopps sofort erledigt, die Angst verliert an Wirkung.
+- Es braucht mehr Sitze.
+
+### FR-7 Taschenlampe beim Partner aimt nach oben und unten — 💡
+
+Die Neigung des eigenen Arms folgt der Kamera. Beim Partner zeigt der Arm fest leicht nach unten, weil die Blickrichtung nicht übertragen wird.
+
+Lösung: Neigung als Attribut mit wenigen Updates pro Sekunde senden.
+
+Risiko: etwas mehr Netzwerkverkehr.
+
+## Bekannte offene Punkte und Risiken
+
+- Visuelles (Kamera, Animationen, Fenster, Taschenlampe) ist nur per Skript geprüft.
+- Koop mit 2 Clients und Touch-Bedienung sind ungetestet.
+- Der Name **BAG BUSTERS** ist bewusst gewählt. Hinweis: Er erinnert an eine bekannte Marke. Vor einer Veröffentlichung prüfen.
+- Der Place ist nicht umbenannt (Open-Cloud-Scope `universe.place:write` fehlt).
+- `build/build.luau` (Installer) muss vor Weitergabe neu erzeugt werden (`tools/make_build.ps1`).
+- Ein Kommentar in `DayConfig.luau` beschreibt noch die alte gerade Straße.
