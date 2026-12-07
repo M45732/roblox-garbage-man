@@ -22,6 +22,7 @@ Status: ✅ fertig · 🔧 in Arbeit / offen · 💡 Idee · ⛔ ausgeschlossen 
 3. 🔧 **`ring-road` nach `main` übernehmen**, sobald der Stand passt.
 4. 💡 **Fenster-Anomalie zuhause** (siehe unten). Das Haus ist dafür vorbereitet.
 5. 💡 **Tag 3** mit neuen Mechaniken (siehe unten).
+5a. 💡 **Zeitablauf und Uhr** (FR-8): Konzept in [ZEITABLAUF.md](ZEITABLAUF.md), wartet auf deine Antworten zu den offenen Fragen.
 6. 💡 **Veröffentlichen** (nur durch dich: *File → Publish to Roblox*).
 
 ## Feature-Requests
@@ -111,6 +112,16 @@ Die Neigung des eigenen Arms folgt der Kamera. Beim Partner zeigt der Arm fest l
 Lösung: Neigung als Attribut mit wenigen Updates pro Sekunde senden.
 
 Risiko: etwas mehr Netzwerkverkehr.
+
+### FR-8 Zeitablauf, Uhr, Tag und Nacht — 💡 Konzept
+
+Die Schicht hat feste Uhrzeiten (Vorschlag 22:00–02:00). Danach geht es nach Hause (03:13) und schlafen. Morgens ist Sonnenaufgang, dann folgt ein Zeitraffer durch den Tag, und mit Sonnenuntergang beginnt die nächste Schicht. Dazu kommen eine dezente Uhr im HUD und Uhren in der Welt. Details und offene Fragen: [ZEITABLAUF.md](ZEITABLAUF.md).
+
+Risiken:
+- **Zeitdruck** verändert das Spielgefühl. Deshalb lautet der Vorschlag: Mischform ohne harte Strafe.
+- **Licht:** Tag- und Dämmerungslicht müssen für Realistic eigens abgestimmt werden. Sonst wirkt der Horror-Look tagsüber flach, oder der Zeitraffer sieht billig aus.
+- **Texte und Logik:** Alles mit „morning“ (Reparatur, Akku, Replay, Ausbrüche) muss auf „vor der Schicht“ umgestellt werden.
+- **Prüfen:** Visuelles lässt sich über MCP kaum prüfen. Du musst es dir ansehen.
 
 ## Bekannte offene Punkte und Risiken
 

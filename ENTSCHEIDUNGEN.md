@@ -53,3 +53,4 @@ Festgehaltene Entscheidungen, neueste unten. Was hier steht, gilt, bis es ausdr�
 | T6 | 07.12. | Das Haus hat 6 Fenster, vorbereitet für eine spätere Fenster-Anomalie (FR-2). |
 | T7 | 07.12. | Code-Backup auf GitHub (privat): https://github.com/M45732/roblox-garbage-man, Branches `main` und `ring-road`. Gepusht wird nur auf Wunsch. |
 | T8 | – | Gespeichert wird nur auf Wunsch (*Save to Roblox*, neue Place-Version), veröffentlicht wird nie automatisch. |
+| T9 | 07.12. | Der Zeitablauf (Schichtzeiten, Uhr, Tag/Nacht-Übergang) wird erst **definiert und festgehalten**, noch nicht gebaut. Konzept: [ZEITABLAUF.md](ZEITABLAUF.md). |
