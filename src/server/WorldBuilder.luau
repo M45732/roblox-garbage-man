@@ -11,7 +11,7 @@ local P = Layout.P
 
 local WorldBuilder = {}
 local WORLD_NAME = "GarbageManWorld"
-local BUILD_VERSION = 19
+local BUILD_VERSION = 20
 
 local C = {
 	Asphalt = Color3.fromRGB(34, 34, 37),
@@ -289,9 +289,10 @@ local function buildDepot(root, day)
 	-- Unloading bay
 	part(f, "BayWall", Vector3.new(36, 12, 1.2), P(4, 6, -28), C.Wall, { Material = Enum.Material.Brick })
 	-- Company logo on the bay wall, lit from above.
-	logoSign(f, "CompanyLogo", 7, P(-7, 6.2, -27.3), Vector3.zAxis)
-	local logoLamp = part(f, "CompanyLogoLamp", Vector3.new(2.4, 0.3, 0.6), P(-7, 10.3, -27.1), Color3.fromRGB(255, 236, 190), { Material = Enum.Material.Neon, CanCollide = false })
-	light(logoLamp, "SpotLight", { Face = Enum.NormalId.Bottom, Range = 12, Angle = 70, Brightness = 2, Color = Color3.fromRGB(255, 230, 190) })
+	-- Below the safety sign (which ends at y 7.5), not over it.
+	logoSign(f, "CompanyLogo", 5.4, P(-9, 3.95, -27.3), Vector3.zAxis)
+	local logoLamp = part(f, "CompanyLogoLamp", Vector3.new(2.4, 0.3, 0.6), P(-9, 7.05, -27.1), Color3.fromRGB(255, 236, 190), { Material = Enum.Material.Neon, CanCollide = false })
+	light(logoLamp, "SpotLight", { Face = Enum.NormalId.Bottom, Range = 9, Angle = 80, Brightness = 2, Color = Color3.fromRGB(255, 230, 190) })
 	part(f, "BayLineW", Vector3.new(0.5, 0.06, 18), P(-6, 0.08, -17), C.Line, { CanCollide = false })
 	part(f, "BayLineE", Vector3.new(0.5, 0.06, 18), P(6, 0.08, -17), C.Line, { CanCollide = false })
 	part(f, "BayStopBar", Vector3.new(12.5, 0.06, 0.8), P(0, 0.08, -26), C.Line, { CanCollide = false })
@@ -1136,12 +1137,13 @@ local function buildTruck(root)
 	local cabNo = { CanCollide = false }
 	local glass = { Material = Enum.Material.Glass, Transparency = 0.45, CanCollide = false }
 	local glassColor = Color3.fromRGB(30, 40, 55)
-	part(m, "CabFloor", Vector3.new(7.6, 0.4, 5.5), L(0, 2.5, -8.25), C.Truck, cabNo)
+	-- Floor and sides fit between front and back wall: no two faces share a plane (that flickers).
+	part(m, "CabFloor", Vector3.new(7, 0.4, 4.9), L(0, 2.5, -8.25), C.Truck, cabNo)
 	part(m, "CabRoof", Vector3.new(7.6, 0.4, 5.5), L(0, 8.4, -8.25), C.Truck, cabNo)
 	part(m, "CabFront", Vector3.new(7.6, 2.6, 0.3), L(0, 3.6, -10.85), C.Truck, cabNo)
 	part(m, "CabBack", Vector3.new(7.6, 5.5, 0.3), L(0, 5.45, -5.65), C.Truck, cabNo)
 	for _, x in { -3.65, 3.65 } do
-		part(m, "CabSide", Vector3.new(0.3, 2.6, 5.5), L(x, 3.6, -8.25), C.TruckRed, cabNo)
+		part(m, "CabSide", Vector3.new(0.3, 2.6, 4.9), L(x, 3.6, -8.25), C.TruckRed, cabNo)
 		part(m, "CabPillar", Vector3.new(0.3, 3.3, 0.4), L(x, 6.55, -10.8), C.Truck, cabNo)
 		part(m, "SideWindow", Vector3.new(0.12, 3.3, 4.6), L(x, 6.55, -8.25), glassColor, glass)
 	end
@@ -1205,7 +1207,7 @@ local function buildTruck(root)
 			Brightness = 3,
 			Color = Color3.fromRGB(255, 240, 210),
 		})
-		lamp("Taillight", Vector3.new(0.8, 0.8, 0.1), L(x * 1.2, 3.2, 11.07), Color3.fromRGB(220, 30, 30), "PointLight", {
+		lamp("Taillight", Vector3.new(0.8, 0.8, 0.1), L(x * 1.2, 3.2, 11.14), Color3.fromRGB(220, 30, 30), "PointLight", {
 			Range = 8,
 			Brightness = 1,
 			Color = Color3.fromRGB(255, 40, 40),
@@ -1256,7 +1258,7 @@ local function buildTruck(root)
 	end
 	-- Reverse lights: only on while backing up (TruckDriver:SetReverse).
 	for _, x in { -1.6, 1.6 } do
-		local r = part(m, "ReverseLight", Vector3.new(0.7, 0.5, 0.1), L(x, 3.2, 11.07), Color3.fromRGB(90, 90, 86), { CanCollide = false })
+		local r = part(m, "ReverseLight", Vector3.new(0.7, 0.5, 0.1), L(x, 3.2, 11.14), Color3.fromRGB(90, 90, 86), { CanCollide = false })
 		light(r, "SpotLight", { Face = Enum.NormalId.Back, Range = 22, Angle = 80, Brightness = 2, Color = Color3.fromRGB(240, 240, 255), Enabled = false })
 	end
 

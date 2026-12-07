@@ -1034,7 +1034,9 @@ end
 -- "THAT NIGHT…": fade out, look at the quarantine window where the secured finds now
 -- show their true form, then (if anything was compacted) at the torn-open truck.
 -- The server holds the report back (Phase "Night") until this is over.
+local cinematic = false -- a scripted shot owns the camera (the cab camera keeps out)
 local function nightCinematic(data)
+	cinematic = true
 	local cam = workspace.CurrentCamera
 	TweenService:Create(fade, TweenInfo.new(0.6), { BackgroundTransparency = 0 }):Play()
 	title.Text = if data.WakeHome then "EVERYTHING GOES BLACK" else "THAT NIGHT…"
@@ -1081,6 +1083,7 @@ local function nightCinematic(data)
 	TweenService:Create(fade, TweenInfo.new(0.4), { BackgroundTransparency = 0 }):Play()
 	task.wait(0.45)
 	cam.CameraType = Enum.CameraType.Custom
+	cinematic = false
 	TweenService:Create(fade, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()
 end
 
@@ -1102,6 +1105,7 @@ end
 -- Not countered: lights out, then each true form lunges at the camera on the dark
 -- stage below the house. Timed to the server (0.6 s + 1.7 s per scare).
 local function homeScare(data)
+	cinematic = true
 	local cam = workspace.CurrentCamera
 	homePanel.Visible = false
 	TweenService:Create(fade, TweenInfo.new(0.5), { BackgroundTransparency = 0 }):Play()
@@ -1164,6 +1168,7 @@ local function homeMorning(data)
 	task.wait(2.8)
 	fadeText(title, 1, 0.3)
 	cam.CameraType = Enum.CameraType.Custom
+	cinematic = false
 end
 
 -- The packer blade slams down over the hopper mouth and rises again (local animation).
@@ -1637,16 +1642,113 @@ RunService.Stepped:Connect(function()
 end)
 
 -- Cab view. Whoever plays in first person stays in it and looks out through the
--- windshield; whoever plays in third person gets a wide view from behind the truck.
--- Leaving the cab gives the old zoom back. The roof beacon flashes while the engine runs.
+-- windshield. Whoever plays in third person gets our own chase camera behind the truck:
+-- the default camera would pop into the head, because the (anchored) cab roof and walls
+-- block its view. Right mouse / touch drag / right stick orbits, the wheel zooms, and
+-- after a moment without input the view swings back behind the truck.
+-- The roof beacon flashes while the engine runs.
 local origMaxZoom, origMinZoom = player.CameraMaxZoomDistance, player.CameraMinZoomDistance
 local inCab = false
 local cabFirstPerson = false
-local CAB_ZOOM_MIN, CAB_ZOOM_MAX = 28, 55
+local wasFirstPerson = false
+local footZoom = 12.5 -- camera distance on foot, given back after the cab
+local CHASE_MIN, CHASE_MAX = 16, 60
+local chase = { On = false, Seat = nil :: BasePart?, Yaw = 0, Pitch = math.rad(20), Dist = 34, Heading = nil :: Vector3?, LastInput = 0, Dragging = false }
 
--- Turn the camera to look along the seat (the truck's nose) for a few frames, so the
+local function chaseInput(dx: number, dy: number)
+	chase.Yaw -= dx
+	chase.Pitch = math.clamp(chase.Pitch + dy, math.rad(4), math.rad(60))
+	chase.LastInput = os.clock()
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if chase.On and not processed and input.UserInputType == Enum.UserInputType.MouseButton2 then
+		chase.Dragging = true
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton2 and chase.Dragging then
+		chase.Dragging = false
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
+end)
+UserInputService.InputChanged:Connect(function(input, processed)
+	if not chase.On then
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.MouseWheel and not processed then
+		chase.Dist = math.clamp(chase.Dist - input.Position.Z * 4, CHASE_MIN, CHASE_MAX)
+	elseif input.UserInputType == Enum.UserInputType.MouseMovement and chase.Dragging then
+		chaseInput(input.Delta.X * 0.006, input.Delta.Y * 0.006)
+	elseif input.UserInputType == Enum.UserInputType.Touch and not processed then
+		chaseInput(input.Delta.X * 0.008, input.Delta.Y * 0.008)
+	end
+end)
+
+local function chaseStart(seat: BasePart)
+	chase.On, chase.Seat = true, seat
+	chase.Yaw, chase.Heading, chase.LastInput = 0, nil, 0
+	workspace.CurrentCamera.CameraType = Enum.CameraType.Scriptable
+end
+
+local function chaseStop()
+	if not chase.On then
+		return
+	end
+	chase.On, chase.Seat = false, nil
+	if chase.Dragging then
+		chase.Dragging = false
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
+	if not cinematic then
+		workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+	end
+end
+
+local chaseRay = RaycastParams.new()
+chaseRay.FilterType = Enum.RaycastFilterType.Exclude
+chaseRay.RespectCanCollide = true
+RunService:BindToRenderStep("GM_CabChase", Enum.RenderPriority.Camera.Value + 1, function(dt)
+	local seat = chase.Seat
+	if not chase.On or cinematic or not seat or not seat.Parent then
+		return
+	end
+	local cam = workspace.CurrentCamera
+	if cam.CameraType ~= Enum.CameraType.Scriptable then
+		cam.CameraType = Enum.CameraType.Scriptable
+	end
+	-- Gamepad right stick
+	for _, st in UserInputService:GetGamepadState(Enum.UserInputType.Gamepad1) do
+		if st.KeyCode == Enum.KeyCode.Thumbstick2 and st.Position.Magnitude > 0.2 then
+			chaseInput(st.Position.X * dt * 2.5, -st.Position.Y * dt * 2)
+		end
+	end
+	-- Swing back behind the truck after 2.5 s without input.
+	if not chase.Dragging and os.clock() - chase.LastInput > 2.5 then
+		chase.Yaw *= math.exp(-dt * 1.5)
+	end
+	local fwd = seat.CFrame.LookVector * Vector3.new(1, 0, 1)
+	fwd = if fwd.Magnitude > 1e-3 then fwd.Unit else Vector3.new(0, 0, -1)
+	chase.Heading = if chase.Heading then chase.Heading:Lerp(fwd, math.min(1, dt * 4)).Unit else fwd
+	local dir = CFrame.fromAxisAngle(Vector3.yAxis, chase.Yaw):VectorToWorldSpace(chase.Heading)
+	local truck = seat.Parent
+	local focus = seat.Position + Vector3.new(0, 4, 0)
+	local back = -dir * math.cos(chase.Pitch) + Vector3.yAxis * math.sin(chase.Pitch)
+	local dist = chase.Dist
+	-- Stop short of houses and trees between truck and camera (the truck itself is ignored).
+	chaseRay.FilterDescendantsInstances = { truck :: Instance, player.Character :: Instance }
+	local hit = workspace:Raycast(focus, back * dist, chaseRay)
+	if hit then
+		dist = math.max(4, hit.Distance - 1)
+	end
+	cam.CFrame = CFrame.lookAt(focus + back * dist, focus + dir * 8)
+	cam.Focus = CFrame.new(focus)
+end)
+
+-- First person: look along the seat (the truck's nose) for a few frames, so the
 -- seating itself does not leave the view pointing sideways.
-local function faceForward(seat: BasePart, firstPerson: boolean)
+local function faceForward(seat: BasePart)
 	task.spawn(function()
 		for _ = 1, 6 do
 			RunService.RenderStepped:Wait()
@@ -1655,15 +1757,7 @@ local function faceForward(seat: BasePart, firstPerson: boolean)
 			if not cam or not head or not seat.Parent then
 				return
 			end
-			local fwd = seat.CFrame.LookVector
-			if firstPerson then
-				cam.CFrame = CFrame.lookAt(head.Position, head.Position + fwd)
-			else
-				local dist = (cam.CFrame.Position - cam.Focus.Position).Magnitude
-				dist = math.clamp(dist, CAB_ZOOM_MIN, CAB_ZOOM_MAX)
-				local eye = head.Position - fwd * dist * 0.94 + Vector3.new(0, dist * 0.34, 0)
-				cam.CFrame = CFrame.lookAt(eye, head.Position + fwd * 6)
-			end
+			cam.CFrame = CFrame.lookAt(head.Position, head.Position + seat.CFrame.LookVector)
 		end
 	end)
 end
@@ -1678,30 +1772,42 @@ RunService.Heartbeat:Connect(function()
 	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 	local seat = hum and hum.SeatPart
 	local seated = seat ~= nil and (seat.Name == "DriverSeat" or seat.Name == "PassengerSeat")
+	if not seated and not inCab and not cinematic then
+		local cam = workspace.CurrentCamera
+		local head = player.Character and player.Character:FindFirstChild("Head") :: BasePart?
+		if cam and head and cam.CameraType == Enum.CameraType.Custom then
+			local d = (cam.CFrame.Position - head.Position).Magnitude
+			wasFirstPerson = d < 2
+			if not wasFirstPerson then
+				footZoom = d
+			end
+		end
+	end
 	if seated ~= inCab then
 		inCab = seated
-		local cam = workspace.CurrentCamera
 		if seated then
 			blink(0.1)
-			-- Was the player in first person just before getting in?
-			local head = player.Character and player.Character:FindFirstChild("Head") :: BasePart?
-			cabFirstPerson = head ~= nil and cam ~= nil and (cam.CFrame.Position - head.Position).Magnitude < 2
+			-- Was the player in first person just before getting in? (Measured while still on
+			-- foot: once seated, the cab roof may already have pushed the camera into the head.)
+			cabFirstPerson = wasFirstPerson
 			if cabFirstPerson then
 				player.CameraMaxZoomDistance = 0.5
+				faceForward(seat :: BasePart)
 			else
-				player.CameraMaxZoomDistance = math.max(CAB_ZOOM_MAX, origMaxZoom)
-				player.CameraMinZoomDistance = CAB_ZOOM_MIN
+				chaseStart(seat :: BasePart)
 			end
-			faceForward(seat :: BasePart, cabFirstPerson)
 		else
-			player.CameraMinZoomDistance = origMinZoom
+			local wasChase = chase.On
+			chaseStop()
 			player.CameraMaxZoomDistance = origMaxZoom
-			if not cabFirstPerson then
-				-- Pull the camera back in from the wide truck view, then free the zoom again.
-				player.CameraMaxZoomDistance = math.min(12, origMaxZoom)
-				task.delay(0.25, function()
+			player.CameraMinZoomDistance = origMinZoom
+			if wasChase then
+				-- The default camera may have collapsed under the cab roof meanwhile: push it back
+				-- out to the on-foot distance for a moment, then free the zoom again.
+				player.CameraMinZoomDistance = math.clamp(footZoom, origMinZoom, origMaxZoom)
+				task.delay(0.3, function()
 					if not inCab then
-						player.CameraMaxZoomDistance = origMaxZoom
+						player.CameraMinZoomDistance = origMinZoom
 					end
 				end)
 			end
