@@ -188,8 +188,9 @@ Alle IDs stehen in `src/shared/Sounds.luau`. Lange Clips werden über `Sounds.Tr
 ```
 src/shared/   Layout (Ringstraße, Grundstücke, Route, Hochhaus, Müllberg, Startpunkte), DayConfig, FindCatalog, ScannerCatalog, Sounds
 src/server/   GameServer (Crew, Remotes, Validierung, Geld/Shop/Scan), TourState, DepotPresenter,
-              FindModels, TruckDriver (2 Sitze), Scanners, WorldBuilder (Ring, Häuser, Spielplatz, Hochhaus, Müllberg), HouseScenes
-src/client/   GarbageManClient (HUD, Crew-Anzeige, Shop, Untertitel, Effekte, Fenster-Animationen, Ton)
+              FindModels, TruckDriver (2 Sitze), Scanners, WorldBuilder (Ring, Häuser, Spielplatz, Hochhaus, Müllberg), HouseScenes, Ambient
+src/client/   GarbageManClient (HUD, Crew-Anzeige, Shop, Untertitel, Effekte, Fenster-Animationen, Ton),
+              GarbageManAmbient (Passanten, Mädchen auf der Schaukel), GarbageManDatabase (PC-Terminal)
 tools/        make_build.ps1 → build/build.luau
 ```
 
@@ -254,7 +255,49 @@ Nur in Studio gibt es zum Debuggen `ServerStorage.GMDebug` (BindableFunction). B
   - Gezählt werden Anzahl und Art. Verdichtete Anomalien bleiben drin („Something stays inside…“) und brechen nachts aus.
   - Wer nicht ablädt, findet den Truck am nächsten Tag noch beladen an der Kippkante und kann dann abladen.
 - **Müllberg:** Er liegt hinter der Kippkante in einer Grube mit Erdwällen.
-  - Er **wächst mit jedem abgeladenen Sack**: eine Kuppel, deren Größe aus der Gesamtzahl folgt, mit den neuesten 70 Säcken (dazwischen Kisten und Dosen) auf der Oberfläche. Kein Bulldozer.
+  - Er **wächst mit jedem abgeladenen Sack** und besteht **nur aus gestapelten Säcken** (seit Build 24, keine Kuppel mehr):
+    - Jeder Sack hat einen festen Platz. Er liegt am Boden nahe der Abwurfstelle oder auf vier Säcken darunter, je nachdem, was höher und näher ist.
+    - So wächst eine Pyramide nach oben und außen, und neue Säcke kommen nur dazu.
+    - Bis zu 600 Säcke werden gezeigt. Sie sind begehbar. Kein Bulldozer.
   - Zwei Tafeln zeigen „HEAP: n BAGS“ (zur Straße und zum Hof).
   - Der Stand bleibt über die Tage eines Runs erhalten. Replay setzt ihn auf den Tagesmorgen zurück, New Game auf 0. Keine dauerhafte Speicherung.
 - **Backup vor dem Umbau:** Git-Commit `bb5a3b4` auf `main` (Umbau auf Branch `ring-road`) und Roblox-Place-Version 51.
+
+## Leben in Hollow Lane (Build 24)
+
+Nur Atmosphäre. Die Figuren sind keine Pickups, verfolgen niemanden und blockieren nichts. Sie erscheinen nur während der Tour (Driving, AtStop, Return).
+- **Passanten:** Bis zu 3 Leute gehen gleichzeitig von einer Haustür zur Tür eines Hauses 1–3 Grundstücke weiter.
+  - Sie gehen auf dem äußeren Gehweg zwischen Laternen und Pickups.
+  - Sie tauchen nur an Türen auf, die mehr als 45 Studs von der Crew entfernt sind, und verschwinden in der Zieltür.
+- **Falsche Passanten:** Höchstens einer zur Zeit. Die Chance pro Spawn liegt an Tag 1 bei 12 %, an Tag 2 bei 25 %, danach bei 35 %.
+  - **Rückwärtsgänger:** geht rückwärts, die Animation läuft rückwärts.
+  - **Der Große:** blass, gesichtslos, 1,45-fache Größe, Kopf schief, geht langsam. Er verschwindet, wenn man näher als 14 Studs kommt.
+  - **Beobachter:** steht reglos unter einer Laterne auf der Innenseite und dreht sich zur Crew. Er verschwindet, wenn man näher als 22 Studs kommt.
+- **Mädchen auf der Schaukel** (Spielplatz, gerade Schaukel):
+  - **Wann:** alle 12 s eine Chance von 20 / 30 / 40 % (Tag 1 / 2 / später), wenn jemand der Crew 35–110 Studs entfernt ist. Danach 100 s Pause.
+  - **Wie:** Sie ist blass, halb durchsichtig, gesichtslos, hat lange dunkle Haare und ein kaltes Leuchten. Sie schaukelt mit Quietschen.
+  - **Wann sie verschwindet:** wenn jemand näher als 16 Studs kommt, eine Taschenlampe sie aus bis zu 45 Studs trifft, oder nach 50 s.
+  - **Danach:** Die leere Schaukel schwingt langsam aus. In ihrer Nähe (30 Studs) steigt die Angst wie bei einer Anomalie.
+- **Technik:** Der Server (`Ambient`) entscheidet, wer wann wo auftaucht, für alle Spieler gleich. Jeder Client (`GarbageManAmbient`) bewegt eigene Kopien ohne Physik.
+  - Die Figuren sind R15-Rigs aus `HumanoidDescription` und enthalten keine Skripte.
+  - Die Lauf-Animation ist Robloxs eigene R15-Walk-Animation.
+- **Startplatte:** Die SpawnLocation der Vorlage lag nach dem Umbau in einem Vorgarten. Sie liegt jetzt unsichtbar und ohne Kollision unter dem Startpunkt im Depot.
+- **Debug:** `GMDebug:Invoke("ambient", "normal" | "backwards" | "tall" | "watcher" | "ghost")`
+
+## Incident-Datenbank und Abenddämmerung (Build 25)
+
+- **Zwei PCs:**
+  - im Depot: ein alter Röhrenmonitor auf einem Stahlschrank neben der Stempeluhr
+  - zuhause: auf einem Schreibtisch im Schlafzimmer
+- **Bedienung:** Mit E („Open database“) öffnet sich ein grünes Terminal. Mit [X], Q oder Rücktaste schließt es, ebenso wenn man mehr als 14 Studs weggeht.
+- **Reiter:**
+  - **INCIDENTS:** jede Anomalie und jeder Fehlalarm des Runs, mit Tag, Adresse, wahrem Namen und Status (CONTAINED, ESCAPED, IN COMPACTOR, MISSED, FALSE ALARM). Der Name steht erst da, wenn man die Anomalie gesehen hat (hinter Glas oder zuhause), sonst UNKNOWN.
+  - **SHIFTS:** die Zahlen jedes Tages, die laufende Schicht live.
+  - **RUN:** Summen über den ganzen Run, Trefferquote, Lohn, Kontostand, Reparatur und Müllberg.
+  - **FILES:** eine Akte pro Anomalie-Art. Sie öffnet sich, sobald eine eingedämmt wurde: Scanner, Erkennungszeichen, was zuhause passiert, Gegenmittel und Preis.
+- **Speicher:** nur der laufende Run. New Game löscht alles. Gespeicherte Runs und das Leaderboard sind geplant (ROADMAP FR-4, FR-9).
+- **Abenddämmerung:**
+  - Im Depot (Intro und Depot-Phase) steht die Sonne gerade unter dem Horizont: Uhr 18:45, rötlicher Dunst, wärmere Farben.
+  - Nach „Depart“ wird es in etwa 50 s langsam Nacht, und die Nacht bleibt bis zur nächsten Schicht.
+- **Heckschild:** „DON'T COMPACT IF IT MOVES“, einzeilig.
+- **Debug:** `GMDebug:Invoke("db")` gibt die Daten der Datenbank als JSON zurück.

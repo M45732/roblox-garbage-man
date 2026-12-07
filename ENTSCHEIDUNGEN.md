@@ -9,7 +9,7 @@ Festgehaltene Entscheidungen, neueste unten. Was hier steht, gilt, bis es ausdr�
 | G1 | Spielertexte auf Englisch, Kommunikation und Doku auf Deutsch. | gilt |
 | G2 | Keine fremden Places ändern; keine Toolbox-Modelle mit unbekannten Skripten. | gilt |
 | G3 | Nichts veröffentlichen. Veröffentlichen macht nur der Besitzer selbst (*File → Publish to Roblox*). | gilt |
-| G4 | Kein DataStore (keine dauerhafte Speicherung). | gilt (bestätigt 07.12.) |
+| G4 | Kein DataStore (keine dauerhafte Speicherung). | **gelockert 07.12.:** Leaderboard und gespeicherte Runs sind gewünscht (FR-4, später). Bis dahin gilt weiter nur der Speicher des laufenden Spiels. |
 | G5 | Keine Verfolgungs-KI. | gilt |
 | G6 | Kein freies Fahren, der Truck fährt per Autopilot. | gilt (bestätigt 07.12.), siehe FR-1 |
 | G7 | Kein Shop, kein Koop. | **aufgehoben** am 06.12. (siehe E1) |
@@ -68,7 +68,9 @@ Festgehaltene Entscheidungen, neueste unten. Was hier steht, gilt, bis es ausdr�
 | Z5 | Wochentage werden angezeigt. |
 | Z6 | Uhren als Anomalie-Hinweis: später, Form noch offen. |
 
-Details: [ZEITABLAUF.md](ZEITABLAUF.md). Noch nicht gebaut.
+| Z7 | Die Schicht beginnt im Depot in der **Abenddämmerung**. Erst nach der Abfahrt wird es in ~50 s langsam Nacht (umgesetzt in Build 25). |
+
+Details: [ZEITABLAUF.md](ZEITABLAUF.md). Uhr, Zeitraffer und Wochentage sind noch nicht gebaut.
 
 ## Straßenquadrat und Abladen (07.12.2026)
 
@@ -78,5 +80,11 @@ Details: [ZEITABLAUF.md](ZEITABLAUF.md). Noch nicht gebaut.
 | Q2 | **Spielplatz und Hochhaus sind echte Stopps** (Stopp 2 und 9): 12 Stopps pro Tag. Am Spielplatz stehen Mülleimer. |
 | Q3 | Der Weg zu den Häusern ist länger (Vorgarten ~37 statt ~27 Studs). |
 | Q4 | **Neues Abladen:** Rundkurs im Depot mit einer weiten Kehre und nur einem kurzen geraden Rückwärtsstück an die Kippkante; Heckklappe schwenkt hoch, Säcke fliegen auf den Berg; danach rollt der Truck vorwärts auf seinen Stellplatz (Nase zum Tor). Abladen geht nur an der Kippkante. |
-| Q5 | Der Müllberg **wächst mit jedem Sack** (Kuppel aus der Gesamtzahl, neueste Säcke obenauf). **Kein Bulldozer.** |
+| Q5 | Der Müllberg **wächst mit jedem Sack**. **Kein Bulldozer.** |
+| Q6 | Der Müllberg besteht **nur aus gestapelten Säcken** (statt Kuppel); jeder Sack behält seinen Platz (Build 24). |
+| Q7 | **Mehr Leben draußen:** wenige Passanten (Tür zu Tür), ab und an ein falscher (rückwärts, zu groß, Beobachter) und ab und an ein Geistermädchen auf der Schaukel. Nur Atmosphäre, keine Verfolgung (FR-5 bleibt ausgeschlossen). |
+| Q8 | Die Template-SpawnLocation wird unsichtbar unter den Depot-Startpunkt gelegt (lag im Vorgarten). |
+| Q9 | **Incident-Datenbank auf einem PC** im Depot (neben der Stempeluhr) und zuhause (Schreibtisch im Schlafzimmer), mit den Reitern INCIDENTS, SHIFTS, RUN und FILES (Build 25). |
+| Q10 | Heckschild: „DON'T COMPACT IF IT MOVES“, immer einzeilig. |
+| Q11 | Statistik nach dem Game Over, Leaderboard und gespeicherte Runs: gewünscht, kommen nach dem PC (FR-4, FR-9). |
 

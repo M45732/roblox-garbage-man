@@ -37,6 +37,7 @@ local TruckDriver = require(script:WaitForChild("TruckDriver"))
 local Scanners = require(script:WaitForChild("Scanners"))
 local HouseScenes = require(script:WaitForChild("HouseScenes"))
 local HomeNight = require(script:WaitForChild("HomeNight"))
+local Ambient = require(script:WaitForChild("Ambient"))
 
 local INTRO_SECONDS = 9.5
 local DISTANCE_SLACK = 4
@@ -146,34 +147,27 @@ local function addToLoad(entry)
 	end
 end
 
--- Draw the heap for the run's bag count: a dome of trash (Layout.HeapShape) with the
--- newest bags on its surface, and write the tally boards.
-local HEAP_VISIBLE_BAGS = 70
+-- Draw the heap for the run's bag count: every bag stacked in its place
+-- (Layout.HeapBagCF; bag k never moves, new bags are only added), and write the
+-- tally boards.
+local HEAP_MAX_BAGS = 600 -- parts budget; far beyond a normal run
 local function showHeap()
 	local f = world.Folder:FindFirstChild("Heap")
 	if not f then
 		return
 	end
 	local n = heap.Bags
-	local core = f:FindFirstChild("HeapCore") :: BasePart?
-	if core then
-		if n > 0 then
-			local c, r, h = Layout.HeapShape(n)
-			core.Size = Vector3.new(2 * r, 2 * h, 2 * r)
-			core.CFrame = CFrame.new(c)
-			core.Transparency = 0
-			core.CanCollide = true
-		else
-			core.Transparency = 1
-			core.CanCollide = false
-		end
-	end
 	local bags = f:FindFirstChild("Bags")
 	if bags then
-		bags:ClearAllChildren()
-		for k = math.max(1, n - HEAP_VISIBLE_BAGS + 1), n do
-			WorldBuilder.HeapBag(bags, k, Layout.HeapBagCF(k, n))
+		local shown = bags:GetAttribute("Shown") or 0
+		if shown > n then -- Replay / New Game: the heap shrank
+			bags:ClearAllChildren()
+			shown = 0
 		end
+		for k = shown + 1, math.min(n, HEAP_MAX_BAGS) do
+			WorldBuilder.HeapBag(bags, k, Layout.HeapBagCF(k))
+		end
+		bags:SetAttribute("Shown", math.min(n, HEAP_MAX_BAGS))
 	end
 	for _, board in f:GetChildren() do
 		local label = board.Name == "HeapBoard" and board:FindFirstChild("Label", true)
@@ -194,6 +188,7 @@ local function truckRestCF(): CFrame
 end
 HomeNight.Setup(world.Home)
 HomeNight.Reset(true)
+Ambient.Init()
 
 local function repairCost(escaped): number
 	if not escaped or #escaped == 0 then
@@ -910,6 +905,14 @@ function Actions.Decide(player: Player, choice: string)
 	return true, info
 end
 
+-- Where an extra pickup lay, for reports and the database.
+local function extraAddress(ex): string
+	return if string.match(ex.Cfg.Spot, "^tower")
+		then "Hollow Towers, floor " .. string.sub(ex.Cfg.Spot, 6)
+		elseif ex.Cfg.Spot == "litter" then "Playground, second litter bin"
+		else ex.Number .. " " .. dayCfg.Street .. (if ex.Cfg.Spot == "alley" then " (back)" else " (yard)")
+end
+
 -- Extra pickups decided today: their verdicts join the shift report.
 local function settleExtras(result)
 	local pay = dayCfg.Pay
@@ -942,12 +945,10 @@ local function settleExtras(result)
 			end
 			table.insert(result.Rows, {
 				Extra = true,
-				Address = if string.match(ex.Cfg.Spot, "^tower")
-					then "Hollow Towers, floor " .. string.sub(ex.Cfg.Spot, 6)
-					elseif ex.Cfg.Spot == "litter" then "Playground, second litter bin"
-					else ex.Number .. " " .. dayCfg.Street .. (if ex.Cfg.Spot == "alley" then " (back)" else " (yard)"),
+				Address = extraAddress(ex),
 				Label = entry.Label,
 				Anomaly = entry.Anomaly,
+				Variant = entry.Variant,
 				Decision = ex.Decision,
 				Verdict = verdict,
 			})
@@ -1103,7 +1104,8 @@ local function finishDay(result, wakeHome: boolean)
 	settleExtras(result)
 	wallet += result.Pay.Total
 	result.Wallet = wallet
-	runLog[state.Day] = { Secured = result.Secured, Anomalies = result.Anomalies, Pay = result.Pay.Total }
+	-- Report: the whole result (the night at home is added to it later), for the database.
+	runLog[state.Day] = { Secured = result.Secured, Anomalies = result.Anomalies, Pay = result.Pay.Total, Report = result }
 	result.Run = runSummary()
 
 	-- The night: secured finds show their true form behind the glass; every anomaly that
@@ -1693,6 +1695,9 @@ local function nearAnomaly(pos: Vector3): boolean
 			return true
 		end
 	end
+	if Ambient.NearWrong(pos) then
+		return true
+	end
 	local esc = world.Runtime:FindFirstChild("Escaped")
 	if esc then
 		for _, m in esc:GetChildren() do
@@ -1867,6 +1872,40 @@ local function wakeNearbyFinds()
 	end
 end
 
+-- Sky: dusk while the crew is at the depot before the shift, then night falls slowly
+-- once the truck leaves (and stays until the next shift starts).
+local SKY_NIGHTFALL = 50 -- seconds from dusk to full night after departure
+local skyTarget = -1
+local skyValue = Instance.new("NumberValue")
+skyValue.Changed:Connect(function(a)
+	WorldBuilder.SetSky(a)
+end)
+local skyTween: Tween? = nil
+local function skyTo(target: number, seconds: number)
+	skyTarget = target
+	if skyTween then
+		skyTween:Cancel()
+		skyTween = nil
+	end
+	if seconds <= 0 then
+		skyValue.Value = target
+		WorldBuilder.SetSky(target)
+	else
+		skyTween = TweenService:Create(skyValue, TweenInfo.new(seconds, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { Value = target })
+		skyTween:Play()
+	end
+end
+local function skyTick()
+	if not state then
+		return
+	end
+	local beforeShift = state.Phase == "Intro" or state.Phase == "Depot"
+	local want = if beforeShift then 0 else 1
+	if want ~= skyTarget then
+		skyTo(want, if beforeShift then 0 else SKY_NIGHTFALL)
+	end
+end
+
 local tickAcc = 0
 RunService.Heartbeat:Connect(function(dt)
 	tickAcc += dt
@@ -1876,6 +1915,20 @@ RunService.Heartbeat:Connect(function(dt)
 		fearTick(step)
 		runnerTick()
 		wakeNearbyFinds()
+		skyTick()
+		local torches = {}
+		for p in torchOn do
+			local head = p.Character and p.Character:FindFirstChild("Head")
+			if head and head:IsA("BasePart") then
+				table.insert(torches, { Pos = head.Position, Dir = head.CFrame.LookVector })
+			end
+		end
+		local phase = state and state.Phase
+		Ambient.Tick(step, {
+			Outdoor = phase == "Driving" or phase == "AtStop" or phase == "Return",
+			Day = state and state.Day or currentDay,
+			Torches = torches,
+		})
 	end
 end)
 
@@ -2066,6 +2119,167 @@ repairPrompt.Triggered:Connect(function(p)
 	Actions.Repair(p)
 end)
 
+---------------------------------------------------------------- incident database (PCs)
+-- The computers in the depot and at home show everything this run: every pickup and
+-- what became of it, each shift's numbers, and a file per anomaly kind that unlocks
+-- once one was contained. Run memory only (no DataStore yet).
+local function dbRows(rows)
+	local out = {}
+	for _, r in rows do
+		local threat = r.Variant and HomeCatalog.Threats[r.Variant]
+		table.insert(out, {
+			Address = r.Address,
+			Label = r.Label,
+			Anomaly = r.Anomaly == true,
+			Decision = r.Decision,
+			Verdict = r.Verdict,
+			Variant = r.Variant,
+			Name = if r.Anomaly and threat then threat.Name else nil,
+			Extra = r.Extra == true,
+		})
+	end
+	return out
+end
+
+local function dbDay(result)
+	return {
+		Day = result.Day,
+		Street = result.Street,
+		Live = false,
+		Rows = dbRows(result.Rows),
+		Secured = result.Secured,
+		Anomalies = result.Anomalies,
+		FalseAlarms = result.FalseAlarms,
+		Compacted = result.Compacted,
+		Missed = result.Missed or 0,
+		Escaped = result.Escaped or 0,
+		Pay = result.Pay and result.Pay.Total or 0,
+		Bags = result.Unloaded and result.Unloaded.Bags or 0,
+		EndedEarly = result.EndedEarly == true,
+		Home = if result.Home then { Threats = result.Home.Threats, Countered = result.Home.Countered, Spent = result.Home.Spent } else nil,
+	}
+end
+
+-- Today's shift so far: only what has been decided yet.
+local function dbToday()
+	local rows = {}
+	local secured, anomalies, falseAlarms, compacted = 0, 0, 0, 0
+	local function add(address, entry, decision, extra)
+		local verdict
+		if entry.Anomaly then
+			anomalies += 1
+			if decision == "Quarantine" then
+				verdict, secured = "Secured", secured + 1
+			else
+				verdict, compacted = "Anomaly compacted", compacted + 1
+			end
+		elseif decision == "Quarantine" then
+			verdict, falseAlarms = "False alarm", falseAlarms + 1
+		else
+			verdict = "Correct"
+		end
+		table.insert(rows, { Address = address, Label = entry.Label, Anomaly = entry.Anomaly, Variant = entry.Variant, Decision = decision, Verdict = verdict, Extra = extra })
+	end
+	for i, stop in dayCfg.Stops do
+		local d = state.Decisions[i]
+		if d then
+			add(DayConfig.Address(stop, dayCfg.Street), FindCatalog[stop.Find], d, false)
+		end
+	end
+	for _, ex in extras do
+		if ex.Decision then
+			add(extraAddress(ex), ex.Rec.Entry, ex.Decision, true)
+		end
+	end
+	return {
+		Day = state.Day,
+		Street = dayCfg.Street,
+		Live = true,
+		Rows = dbRows(rows),
+		Secured = secured,
+		Anomalies = anomalies,
+		FalseAlarms = falseAlarms,
+		Compacted = compacted,
+		Missed = 0,
+		Escaped = 0,
+		Pay = 0,
+		Bags = unloadedToday.Bags,
+		EndedEarly = false,
+	}
+end
+
+local function databaseData()
+	local days = {}
+	local finished = state.Phase == "Night" or state.Phase == "Home" or state.Phase == "Complete"
+	for d = 1, state.Day do
+		local log = runLog[d]
+		if d == state.Day and not finished then
+			table.insert(days, dbToday())
+		elseif log and log.Report then
+			table.insert(days, dbDay(log.Report))
+		end
+	end
+	local seen, contained = {}, {}
+	for _, day in days do
+		for _, r in day.Rows do
+			if r.Anomaly and r.Variant then
+				seen[r.Variant] = (seen[r.Variant] or 0) + 1
+				if r.Decision == "Quarantine" then
+					contained[r.Variant] = (contained[r.Variant] or 0) + 1
+				end
+			end
+		end
+	end
+	local files = {}
+	for _, v in HomeCatalog.Order do
+		local t = HomeCatalog.Threats[v]
+		local entry
+		for _, e in FindCatalog do
+			if e.Variant == v then
+				entry = e
+				break
+			end
+		end
+		table.insert(files, {
+			Variant = v,
+			Name = t.Name,
+			Label = entry and entry.Label or "?",
+			Kind = entry and entry.Kind or "?",
+			Sign = t.Sign,
+			Cure = t.Cure,
+			Price = t.Price,
+			Seen = seen[v] or 0,
+			Contained = contained[v] or 0,
+		})
+	end
+	return {
+		Day = state.Day,
+		Phase = state.Phase,
+		Days = days,
+		Files = files,
+		Heap = heap.Bags,
+		Wallet = wallet,
+		Repair = repairDue,
+	}
+end
+
+local function openDatabase(player: Player, screen: BasePart?)
+	if not state then
+		return
+	end
+	FxEvent:FireClient(player, { Kind = "Database", Data = databaseData(), Part = screen })
+end
+for _, pc in CollectionService:GetTagged("GM_Computer") do
+	if pc:IsDescendantOf(world.Folder) then
+		local pp = pc:FindFirstChild("DatabasePrompt", true)
+		if pp and pp:IsA("ProximityPrompt") then
+			pp.Triggered:Connect(function(player)
+				openDatabase(player, pp.Parent :: BasePart)
+			end)
+		end
+	end
+end
+
 RequestEvent.OnServerEvent:Connect(function(player, what, arg)
 	if not state then
 		return
@@ -2086,6 +2300,8 @@ RequestEvent.OnServerEvent:Connect(function(player, what, arg)
 		Actions.Torch(player)
 	elseif what == "Sleep" then
 		Actions.Sleep(player)
+	elseif what == "Database" then
+		openDatabase(player, nil)
 	end
 end)
 
@@ -2390,6 +2606,13 @@ if IS_STUDIO then
 				table.insert(out, string.format("%d:%s@%d open=%s picked=%s dec=%s esc=%d", k, ex.Cfg.Find, ex.Cfg.At, tostring(extraOpen(ex)), tostring(ex.Picked), tostring(ex.Decision), ex.Escapes))
 			end
 			return table.concat(out, " | ")
+		elseif cmd == "db" then
+			return HttpService:JSONEncode(databaseData())
+		elseif cmd == "ambient" then
+			if args[1] then
+				Ambient.Force(args[1])
+			end
+			return Ambient.Count()
 		elseif cmd == "wallet" then
 			if args[1] then
 				wallet = args[1]

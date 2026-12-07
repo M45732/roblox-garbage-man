@@ -270,28 +270,138 @@ function Layout.ExtraWaypoints(i: number, spot: string): { CFrame }
 end
 
 -- The garbage heap behind the tipping edge, south of the depot. It grows with every
--- bag ever unloaded in this run: a dome of trash, newest bags on its surface.
+-- bag ever unloaded in this run: nothing but bags, stacked like cannonballs. Bag k
+-- always lies in the same place: on the ground near the drop point, or on top of four
+-- bags below it, whichever is higher and closer (so the pile grows up and outwards).
 Layout.HeapCenter = Layout.P(0, 0, -76) -- the pit (board, flood light)
-Layout.HeapMaxRadius = 15
--- Ground centre, radius and height of a heap of `count` bags.
+Layout.HeapStep = 2.1 -- distance between neighbouring bags
+Layout.HeapLayerH = 1.45 -- height of one layer of bags
+local HEAP_DROP = Vector2.new(0, Layout.TipZ - 6.5) -- level x, z where the load lands
+local HEAP_I, HEAP_JMIN, HEAP_JMAX = 15, -10, 1 -- grid bounds of the bottom layer (pit)
+local heapSlots: { { number } } = {} -- [k] = { layer, i, j }
+local heapTaken: { [string]: boolean } = {}
+local function heapKey(l: number, i: number, j: number): string
+	return l .. ":" .. i .. ":" .. j
+end
+local function heapXZ(l: number, i: number, j: number): (number, number)
+	local s = Layout.HeapStep
+	return HEAP_DROP.X + (i + l * 0.5) * s, HEAP_DROP.Y + (j + l * 0.5) * s
+end
+local function heapSupported(l: number, i: number, j: number): boolean
+	if l == 0 then
+		return i >= -HEAP_I and i <= HEAP_I and j >= HEAP_JMIN and j <= HEAP_JMAX
+	end
+	return heapTaken[heapKey(l - 1, i, j)] and heapTaken[heapKey(l - 1, i + 1, j)]
+		and heapTaken[heapKey(l - 1, i, j + 1)] and heapTaken[heapKey(l - 1, i + 1, j + 1)] or false
+end
+local function heapGrow(n: number)
+	while #heapSlots < n do
+		local best, bestCost = nil, math.huge
+		local function try(l, i, j)
+			if heapTaken[heapKey(l, i, j)] or not heapSupported(l, i, j) then
+				return
+			end
+			local x, z = heapXZ(l, i, j)
+			local cost = math.sqrt((x - HEAP_DROP.X) ^ 2 + (z - HEAP_DROP.Y) ^ 2) - 2.6 * l
+			if cost < bestCost - 1e-6 then
+				best, bestCost = { l, i, j }, cost
+			end
+		end
+		for i = -HEAP_I, HEAP_I do
+			for j = HEAP_JMIN, HEAP_JMAX do
+				try(0, i, j)
+			end
+		end
+		for _, s in heapSlots do -- every bag can carry a bag above it (with three others)
+			local l, i, j = s[1] + 1, s[2], s[3]
+			try(l, i, j)
+			try(l, i - 1, j)
+			try(l, i, j - 1)
+			try(l, i - 1, j - 1)
+		end
+		if not best then
+			best = { 99, #heapSlots, 0 } -- pit full (never in practice): pile up anyway
+		end
+		table.insert(heapSlots, best)
+		heapTaken[heapKey(best[1], best[2], best[3])] = true
+	end
+end
+-- Where bag k (1-based) lies on the heap (`count` is kept for old callers).
+function Layout.HeapBagCF(k: number, _count: number?): CFrame
+	heapGrow(k)
+	local s = heapSlots[k]
+	local x, z = heapXZ(s[1], s[2], s[3])
+	local y = 0.18 + 0.85 + s[1] * Layout.HeapLayerH
+	local h = (k * 0.618034) % 1 -- a stable "random" lie for every bag
+	return CFrame.new(Layout.P(x, y, z)) * CFrame.Angles((h - 0.5) * 0.5, h * 6.28, ((k * 0.414) % 1 - 0.5) * 0.5)
+end
+-- Rough ground centre, radius and height of a heap of `count` bags (old callers).
 function Layout.HeapShape(count: number): (Vector3, number, number)
-	local r = math.clamp(2.2 * math.max(count, 0) ^ (1 / 3), 2.5, Layout.HeapMaxRadius)
-	local h = r * 0.7
-	return Layout.P(0, 0, Layout.TipZ - 2 - 0.85 * r), r, h
+	local r, top = 2.5, 0
+	for k = 1, count do
+		local p = Layout.HeapBagCF(k).Position
+		r = math.max(r, Vector2.new(p.X - Layout.Origin.X - HEAP_DROP.X, p.Z - HEAP_DROP.Y).Magnitude + 1.2)
+		top = math.max(top, p.Y + 0.9)
+	end
+	return Layout.P(HEAP_DROP.X, 0, HEAP_DROP.Y), r, top
 end
--- Where bag k (1-based) lies on a heap of `count` bags (spread over the dome).
-function Layout.HeapBagCF(k: number, count: number): CFrame
-	local c, r, h = Layout.HeapShape(count)
-	local a = k * 2.39996 -- golden angle: an even spread
-	local f = math.sqrt(((k * 0.618034) % 1) * 0.8 + 0.12)
-	local x, z = math.cos(a) * f * r, math.sin(a) * f * r
-	local y = h * math.sqrt(math.max(0, 1 - f * f)) + 0.3
-	return CFrame.new(c + Vector3.new(x, y, z)) * CFrame.Angles(a, k * 1.3, a * 0.5)
+
+-- Passers-by (Ambient) walk on the outer sidewalk, between the lamp posts and the
+-- pickups, from one house's front door to another's.
+Layout.WalkLane = 12.8 -- offset from the road centre line
+Layout.WalkY = Layout.SidewalkTop
+-- Front door step and the garden path's end on the lane, for house site i.
+function Layout.WalkDoor(i: number): (Vector3, Vector3)
+	local h = Layout.HouseCF(i)
+	local laneZ = -(Layout.HouseX + (SETBACK[i] or 0) - Layout.WalkLane)
+	return (h * CFrame.new(3.6, 0, -Layout.HouseSize.Z / 2 - 0.8)).Position, (h * CFrame.new(3.6, 0, laneZ)).Position
 end
+-- u (degrees) of the point where house i's garden path meets the lane.
+function Layout.WalkDoorU(i: number): number
+	local u = Layout.StopAngle(i)
+	local _, gate = Layout.WalkDoor(i)
+	local a, b = Layout.RingPos(u - 0.5, Layout.RingRadius + Layout.WalkLane), Layout.RingPos(u + 0.5, Layout.RingRadius + Layout.WalkLane)
+	local t = (b - a).Unit
+	return u + (gate - (a + b) / 2):Dot(t) / (b - a).Magnitude
+end
+-- Ground points of a walk from house a's front door to house b's (along the shorter way).
+function Layout.WalkRoute(a: number, b: number): { Vector3 }
+	local doorA, gateA = Layout.WalkDoor(a)
+	local doorB, gateB = Layout.WalkDoor(b)
+	local ua, ub = Layout.WalkDoorU(a), Layout.WalkDoorU(b)
+	local d = (ub - ua) % 360
+	if d > 180 then
+		d -= 360
+	end
+	local pts = { doorA, gateA }
+	local steps = math.max(1, math.floor(math.abs(d) / 3))
+	for s = 1, steps - 1 do
+		table.insert(pts, Layout.RingPos(ua + d * s / steps, Layout.RingRadius + Layout.WalkLane))
+	end
+	table.insert(pts, gateB)
+	table.insert(pts, doorB)
+	for k, p in pts do
+		pts[k] = Vector3.new(p.X, Layout.WalkY, p.Z)
+	end
+	return pts
+end
+-- Where a still figure waits under a street lamp on the inner sidewalk (u in degrees).
+function Layout.LampWaitSpot(u: number): Vector3
+	return Layout.RingPos(u + 1.2, Layout.RingRadius - Layout.RoadHalf - 3.5, Layout.WalkY)
+end
+Layout.InnerLampUs = { 20, 60, 120, 160, 200, 240, 280, 320 }
+
+-- The incident database computers (WorldBuilder.computer): base on the floor, looking
+-- at whoever uses it. In the depot beside the time clock, at home in the bedroom.
+Layout.DepotComputer = Layout.Facing(28.4, 9, -Vector3.xAxis)
+
+-- The playground swing the girl sits on: hinge on the swing beam (playground space).
+Layout.GhostSwingHinge = CFrame.new(-6, 8, 0)
 
 -- Home: the crew's house far outside the playable area (night at home, wake-up shot).
 -- Lifted a little: its floors must not share a plane with the baseplate below (flicker).
 Layout.Home = CFrame.new(Layout.P(-260, 0.3, -80))
+Layout.HomeComputer = Layout.Home * CFrame.lookAt(Vector3.new(-6.7, 0, 4.9), Vector3.new(0, 0, 4.9)) -- bedroom desk
 -- Where the crew stands when they get home at night (bedroom, facing the door).
 Layout.HomeStarts = {
 	Layout.Home * CFrame.lookAt(Vector3.new(-3, 3, -3.5), Vector3.new(8, 3, -3.5)),

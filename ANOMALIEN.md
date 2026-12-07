@@ -116,6 +116,17 @@ Jeder Scanner hat **eine Ladung pro Tag für die ganze Crew**. Für Living (Sack
 - **Schlimmster Fall Tag 1:** sechs Anomalien (GHOST, FROST WRAITH, MIMIC, STATIC HEAD, DOPPELGANGER, SCUTTLER). Alle Gegenmittel zusammen kosten **$56**.
 - **Schlimmster Fall Tag 2:** acht Anomalien (GHOST, FROST WRAITH, MIMIC, STATIC HEAD, DOPPELGANGER, FLESH MASS, TOXIC WASTE, SCUTTLER). Alle zusammen kosten **$96**.
 
+## Umgebung (nur Atmosphäre, Build 24)
+
+Sie zählen nicht als Funde. Man muss nichts entscheiden, und sie kosten nichts. Details in [README.md](README.md), Abschnitt „Leben in Hollow Lane“.
+
+| Erscheinung | Wo | Verschwindet | Wirkung |
+|---|---|---|---|
+| Rückwärtsgänger | äußerer Gehweg, Tür zu Tür | in der Zieltür | keine |
+| Der Große (1,45×, gesichtslos, Kopf schief) | äußerer Gehweg | Abstand < 14 Studs | keine |
+| Beobachter (reglos, dreht sich mit) | Innenseite, unter einer Laterne | Abstand < 22 Studs oder nach 40 s | keine |
+| Mädchen auf der Schaukel | Spielplatz | Abstand < 16, Taschenlampe ≤ 45 Studs, oder nach 50 s | Angst wie nahe einer Anomalie (30 Studs) |
+
 ## Vorbereitet, noch nicht im Spiel
 
 - **Fenster-Anomalie zuhause** (siehe [ROADMAP.md](ROADMAP.md)): Das Haus hat 6 Fenster (`bedroom`, `bedroom_back`, `hall`, `bath`, `kitchen`, `living`).

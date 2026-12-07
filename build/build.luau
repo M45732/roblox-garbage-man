@@ -290,28 +290,138 @@ function Layout.ExtraWaypoints(i: number, spot: string): { CFrame }
 end
 
 -- The garbage heap behind the tipping edge, south of the depot. It grows with every
--- bag ever unloaded in this run: a dome of trash, newest bags on its surface.
+-- bag ever unloaded in this run: nothing but bags, stacked like cannonballs. Bag k
+-- always lies in the same place: on the ground near the drop point, or on top of four
+-- bags below it, whichever is higher and closer (so the pile grows up and outwards).
 Layout.HeapCenter = Layout.P(0, 0, -76) -- the pit (board, flood light)
-Layout.HeapMaxRadius = 15
--- Ground centre, radius and height of a heap of `count` bags.
+Layout.HeapStep = 2.1 -- distance between neighbouring bags
+Layout.HeapLayerH = 1.45 -- height of one layer of bags
+local HEAP_DROP = Vector2.new(0, Layout.TipZ - 6.5) -- level x, z where the load lands
+local HEAP_I, HEAP_JMIN, HEAP_JMAX = 15, -10, 1 -- grid bounds of the bottom layer (pit)
+local heapSlots: { { number } } = {} -- [k] = { layer, i, j }
+local heapTaken: { [string]: boolean } = {}
+local function heapKey(l: number, i: number, j: number): string
+	return l .. ":" .. i .. ":" .. j
+end
+local function heapXZ(l: number, i: number, j: number): (number, number)
+	local s = Layout.HeapStep
+	return HEAP_DROP.X + (i + l * 0.5) * s, HEAP_DROP.Y + (j + l * 0.5) * s
+end
+local function heapSupported(l: number, i: number, j: number): boolean
+	if l == 0 then
+		return i >= -HEAP_I and i <= HEAP_I and j >= HEAP_JMIN and j <= HEAP_JMAX
+	end
+	return heapTaken[heapKey(l - 1, i, j)] and heapTaken[heapKey(l - 1, i + 1, j)]
+		and heapTaken[heapKey(l - 1, i, j + 1)] and heapTaken[heapKey(l - 1, i + 1, j + 1)] or false
+end
+local function heapGrow(n: number)
+	while #heapSlots < n do
+		local best, bestCost = nil, math.huge
+		local function try(l, i, j)
+			if heapTaken[heapKey(l, i, j)] or not heapSupported(l, i, j) then
+				return
+			end
+			local x, z = heapXZ(l, i, j)
+			local cost = math.sqrt((x - HEAP_DROP.X) ^ 2 + (z - HEAP_DROP.Y) ^ 2) - 2.6 * l
+			if cost < bestCost - 1e-6 then
+				best, bestCost = { l, i, j }, cost
+			end
+		end
+		for i = -HEAP_I, HEAP_I do
+			for j = HEAP_JMIN, HEAP_JMAX do
+				try(0, i, j)
+			end
+		end
+		for _, s in heapSlots do -- every bag can carry a bag above it (with three others)
+			local l, i, j = s[1] + 1, s[2], s[3]
+			try(l, i, j)
+			try(l, i - 1, j)
+			try(l, i, j - 1)
+			try(l, i - 1, j - 1)
+		end
+		if not best then
+			best = { 99, #heapSlots, 0 } -- pit full (never in practice): pile up anyway
+		end
+		table.insert(heapSlots, best)
+		heapTaken[heapKey(best[1], best[2], best[3])] = true
+	end
+end
+-- Where bag k (1-based) lies on the heap (`count` is kept for old callers).
+function Layout.HeapBagCF(k: number, _count: number?): CFrame
+	heapGrow(k)
+	local s = heapSlots[k]
+	local x, z = heapXZ(s[1], s[2], s[3])
+	local y = 0.18 + 0.85 + s[1] * Layout.HeapLayerH
+	local h = (k * 0.618034) % 1 -- a stable "random" lie for every bag
+	return CFrame.new(Layout.P(x, y, z)) * CFrame.Angles((h - 0.5) * 0.5, h * 6.28, ((k * 0.414) % 1 - 0.5) * 0.5)
+end
+-- Rough ground centre, radius and height of a heap of `count` bags (old callers).
 function Layout.HeapShape(count: number): (Vector3, number, number)
-	local r = math.clamp(2.2 * math.max(count, 0) ^ (1 / 3), 2.5, Layout.HeapMaxRadius)
-	local h = r * 0.7
-	return Layout.P(0, 0, Layout.TipZ - 2 - 0.85 * r), r, h
+	local r, top = 2.5, 0
+	for k = 1, count do
+		local p = Layout.HeapBagCF(k).Position
+		r = math.max(r, Vector2.new(p.X - Layout.Origin.X - HEAP_DROP.X, p.Z - HEAP_DROP.Y).Magnitude + 1.2)
+		top = math.max(top, p.Y + 0.9)
+	end
+	return Layout.P(HEAP_DROP.X, 0, HEAP_DROP.Y), r, top
 end
--- Where bag k (1-based) lies on a heap of `count` bags (spread over the dome).
-function Layout.HeapBagCF(k: number, count: number): CFrame
-	local c, r, h = Layout.HeapShape(count)
-	local a = k * 2.39996 -- golden angle: an even spread
-	local f = math.sqrt(((k * 0.618034) % 1) * 0.8 + 0.12)
-	local x, z = math.cos(a) * f * r, math.sin(a) * f * r
-	local y = h * math.sqrt(math.max(0, 1 - f * f)) + 0.3
-	return CFrame.new(c + Vector3.new(x, y, z)) * CFrame.Angles(a, k * 1.3, a * 0.5)
+
+-- Passers-by (Ambient) walk on the outer sidewalk, between the lamp posts and the
+-- pickups, from one house's front door to another's.
+Layout.WalkLane = 12.8 -- offset from the road centre line
+Layout.WalkY = Layout.SidewalkTop
+-- Front door step and the garden path's end on the lane, for house site i.
+function Layout.WalkDoor(i: number): (Vector3, Vector3)
+	local h = Layout.HouseCF(i)
+	local laneZ = -(Layout.HouseX + (SETBACK[i] or 0) - Layout.WalkLane)
+	return (h * CFrame.new(3.6, 0, -Layout.HouseSize.Z / 2 - 0.8)).Position, (h * CFrame.new(3.6, 0, laneZ)).Position
 end
+-- u (degrees) of the point where house i's garden path meets the lane.
+function Layout.WalkDoorU(i: number): number
+	local u = Layout.StopAngle(i)
+	local _, gate = Layout.WalkDoor(i)
+	local a, b = Layout.RingPos(u - 0.5, Layout.RingRadius + Layout.WalkLane), Layout.RingPos(u + 0.5, Layout.RingRadius + Layout.WalkLane)
+	local t = (b - a).Unit
+	return u + (gate - (a + b) / 2):Dot(t) / (b - a).Magnitude
+end
+-- Ground points of a walk from house a's front door to house b's (along the shorter way).
+function Layout.WalkRoute(a: number, b: number): { Vector3 }
+	local doorA, gateA = Layout.WalkDoor(a)
+	local doorB, gateB = Layout.WalkDoor(b)
+	local ua, ub = Layout.WalkDoorU(a), Layout.WalkDoorU(b)
+	local d = (ub - ua) % 360
+	if d > 180 then
+		d -= 360
+	end
+	local pts = { doorA, gateA }
+	local steps = math.max(1, math.floor(math.abs(d) / 3))
+	for s = 1, steps - 1 do
+		table.insert(pts, Layout.RingPos(ua + d * s / steps, Layout.RingRadius + Layout.WalkLane))
+	end
+	table.insert(pts, gateB)
+	table.insert(pts, doorB)
+	for k, p in pts do
+		pts[k] = Vector3.new(p.X, Layout.WalkY, p.Z)
+	end
+	return pts
+end
+-- Where a still figure waits under a street lamp on the inner sidewalk (u in degrees).
+function Layout.LampWaitSpot(u: number): Vector3
+	return Layout.RingPos(u + 1.2, Layout.RingRadius - Layout.RoadHalf - 3.5, Layout.WalkY)
+end
+Layout.InnerLampUs = { 20, 60, 120, 160, 200, 240, 280, 320 }
+
+-- The incident database computers (WorldBuilder.computer): base on the floor, looking
+-- at whoever uses it. In the depot beside the time clock, at home in the bedroom.
+Layout.DepotComputer = Layout.Facing(28.4, 9, -Vector3.xAxis)
+
+-- The playground swing the girl sits on: hinge on the swing beam (playground space).
+Layout.GhostSwingHinge = CFrame.new(-6, 8, 0)
 
 -- Home: the crew's house far outside the playable area (night at home, wake-up shot).
 -- Lifted a little: its floors must not share a plane with the baseplate below (flicker).
 Layout.Home = CFrame.new(Layout.P(-260, 0.3, -80))
+Layout.HomeComputer = Layout.Home * CFrame.lookAt(Vector3.new(-6.7, 0, 4.9), Vector3.new(0, 0, 4.9)) -- bedroom desk
 -- Where the crew stands when they get home at night (bedroom, facing the door).
 Layout.HomeStarts = {
 	Layout.Home * CFrame.lookAt(Vector3.new(-3, 3, -3.5), Vector3.new(8, 3, -3.5)),
@@ -822,6 +932,7 @@ local TruckDriver = require(script:WaitForChild("TruckDriver"))
 local Scanners = require(script:WaitForChild("Scanners"))
 local HouseScenes = require(script:WaitForChild("HouseScenes"))
 local HomeNight = require(script:WaitForChild("HomeNight"))
+local Ambient = require(script:WaitForChild("Ambient"))
 
 local INTRO_SECONDS = 9.5
 local DISTANCE_SLACK = 4
@@ -931,34 +1042,27 @@ local function addToLoad(entry)
 	end
 end
 
--- Draw the heap for the run's bag count: a dome of trash (Layout.HeapShape) with the
--- newest bags on its surface, and write the tally boards.
-local HEAP_VISIBLE_BAGS = 70
+-- Draw the heap for the run's bag count: every bag stacked in its place
+-- (Layout.HeapBagCF; bag k never moves, new bags are only added), and write the
+-- tally boards.
+local HEAP_MAX_BAGS = 600 -- parts budget; far beyond a normal run
 local function showHeap()
 	local f = world.Folder:FindFirstChild("Heap")
 	if not f then
 		return
 	end
 	local n = heap.Bags
-	local core = f:FindFirstChild("HeapCore") :: BasePart?
-	if core then
-		if n > 0 then
-			local c, r, h = Layout.HeapShape(n)
-			core.Size = Vector3.new(2 * r, 2 * h, 2 * r)
-			core.CFrame = CFrame.new(c)
-			core.Transparency = 0
-			core.CanCollide = true
-		else
-			core.Transparency = 1
-			core.CanCollide = false
-		end
-	end
 	local bags = f:FindFirstChild("Bags")
 	if bags then
-		bags:ClearAllChildren()
-		for k = math.max(1, n - HEAP_VISIBLE_BAGS + 1), n do
-			WorldBuilder.HeapBag(bags, k, Layout.HeapBagCF(k, n))
+		local shown = bags:GetAttribute("Shown") or 0
+		if shown > n then -- Replay / New Game: the heap shrank
+			bags:ClearAllChildren()
+			shown = 0
 		end
+		for k = shown + 1, math.min(n, HEAP_MAX_BAGS) do
+			WorldBuilder.HeapBag(bags, k, Layout.HeapBagCF(k))
+		end
+		bags:SetAttribute("Shown", math.min(n, HEAP_MAX_BAGS))
 	end
 	for _, board in f:GetChildren() do
 		local label = board.Name == "HeapBoard" and board:FindFirstChild("Label", true)
@@ -979,6 +1083,7 @@ local function truckRestCF(): CFrame
 end
 HomeNight.Setup(world.Home)
 HomeNight.Reset(true)
+Ambient.Init()
 
 local function repairCost(escaped): number
 	if not escaped or #escaped == 0 then
@@ -1695,6 +1800,14 @@ function Actions.Decide(player: Player, choice: string)
 	return true, info
 end
 
+-- Where an extra pickup lay, for reports and the database.
+local function extraAddress(ex): string
+	return if string.match(ex.Cfg.Spot, "^tower")
+		then "Hollow Towers, floor " .. string.sub(ex.Cfg.Spot, 6)
+		elseif ex.Cfg.Spot == "litter" then "Playground, second litter bin"
+		else ex.Number .. " " .. dayCfg.Street .. (if ex.Cfg.Spot == "alley" then " (back)" else " (yard)")
+end
+
 -- Extra pickups decided today: their verdicts join the shift report.
 local function settleExtras(result)
 	local pay = dayCfg.Pay
@@ -1727,12 +1840,10 @@ local function settleExtras(result)
 			end
 			table.insert(result.Rows, {
 				Extra = true,
-				Address = if string.match(ex.Cfg.Spot, "^tower")
-					then "Hollow Towers, floor " .. string.sub(ex.Cfg.Spot, 6)
-					elseif ex.Cfg.Spot == "litter" then "Playground, second litter bin"
-					else ex.Number .. " " .. dayCfg.Street .. (if ex.Cfg.Spot == "alley" then " (back)" else " (yard)"),
+				Address = extraAddress(ex),
 				Label = entry.Label,
 				Anomaly = entry.Anomaly,
+				Variant = entry.Variant,
 				Decision = ex.Decision,
 				Verdict = verdict,
 			})
@@ -1888,7 +1999,8 @@ local function finishDay(result, wakeHome: boolean)
 	settleExtras(result)
 	wallet += result.Pay.Total
 	result.Wallet = wallet
-	runLog[state.Day] = { Secured = result.Secured, Anomalies = result.Anomalies, Pay = result.Pay.Total }
+	-- Report: the whole result (the night at home is added to it later), for the database.
+	runLog[state.Day] = { Secured = result.Secured, Anomalies = result.Anomalies, Pay = result.Pay.Total, Report = result }
 	result.Run = runSummary()
 
 	-- The night: secured finds show their true form behind the glass; every anomaly that
@@ -2478,6 +2590,9 @@ local function nearAnomaly(pos: Vector3): boolean
 			return true
 		end
 	end
+	if Ambient.NearWrong(pos) then
+		return true
+	end
 	local esc = world.Runtime:FindFirstChild("Escaped")
 	if esc then
 		for _, m in esc:GetChildren() do
@@ -2652,6 +2767,40 @@ local function wakeNearbyFinds()
 	end
 end
 
+-- Sky: dusk while the crew is at the depot before the shift, then night falls slowly
+-- once the truck leaves (and stays until the next shift starts).
+local SKY_NIGHTFALL = 50 -- seconds from dusk to full night after departure
+local skyTarget = -1
+local skyValue = Instance.new("NumberValue")
+skyValue.Changed:Connect(function(a)
+	WorldBuilder.SetSky(a)
+end)
+local skyTween: Tween? = nil
+local function skyTo(target: number, seconds: number)
+	skyTarget = target
+	if skyTween then
+		skyTween:Cancel()
+		skyTween = nil
+	end
+	if seconds <= 0 then
+		skyValue.Value = target
+		WorldBuilder.SetSky(target)
+	else
+		skyTween = TweenService:Create(skyValue, TweenInfo.new(seconds, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { Value = target })
+		skyTween:Play()
+	end
+end
+local function skyTick()
+	if not state then
+		return
+	end
+	local beforeShift = state.Phase == "Intro" or state.Phase == "Depot"
+	local want = if beforeShift then 0 else 1
+	if want ~= skyTarget then
+		skyTo(want, if beforeShift then 0 else SKY_NIGHTFALL)
+	end
+end
+
 local tickAcc = 0
 RunService.Heartbeat:Connect(function(dt)
 	tickAcc += dt
@@ -2661,6 +2810,20 @@ RunService.Heartbeat:Connect(function(dt)
 		fearTick(step)
 		runnerTick()
 		wakeNearbyFinds()
+		skyTick()
+		local torches = {}
+		for p in torchOn do
+			local head = p.Character and p.Character:FindFirstChild("Head")
+			if head and head:IsA("BasePart") then
+				table.insert(torches, { Pos = head.Position, Dir = head.CFrame.LookVector })
+			end
+		end
+		local phase = state and state.Phase
+		Ambient.Tick(step, {
+			Outdoor = phase == "Driving" or phase == "AtStop" or phase == "Return",
+			Day = state and state.Day or currentDay,
+			Torches = torches,
+		})
 	end
 end)
 
@@ -2851,6 +3014,167 @@ repairPrompt.Triggered:Connect(function(p)
 	Actions.Repair(p)
 end)
 
+---------------------------------------------------------------- incident database (PCs)
+-- The computers in the depot and at home show everything this run: every pickup and
+-- what became of it, each shift's numbers, and a file per anomaly kind that unlocks
+-- once one was contained. Run memory only (no DataStore yet).
+local function dbRows(rows)
+	local out = {}
+	for _, r in rows do
+		local threat = r.Variant and HomeCatalog.Threats[r.Variant]
+		table.insert(out, {
+			Address = r.Address,
+			Label = r.Label,
+			Anomaly = r.Anomaly == true,
+			Decision = r.Decision,
+			Verdict = r.Verdict,
+			Variant = r.Variant,
+			Name = if r.Anomaly and threat then threat.Name else nil,
+			Extra = r.Extra == true,
+		})
+	end
+	return out
+end
+
+local function dbDay(result)
+	return {
+		Day = result.Day,
+		Street = result.Street,
+		Live = false,
+		Rows = dbRows(result.Rows),
+		Secured = result.Secured,
+		Anomalies = result.Anomalies,
+		FalseAlarms = result.FalseAlarms,
+		Compacted = result.Compacted,
+		Missed = result.Missed or 0,
+		Escaped = result.Escaped or 0,
+		Pay = result.Pay and result.Pay.Total or 0,
+		Bags = result.Unloaded and result.Unloaded.Bags or 0,
+		EndedEarly = result.EndedEarly == true,
+		Home = if result.Home then { Threats = result.Home.Threats, Countered = result.Home.Countered, Spent = result.Home.Spent } else nil,
+	}
+end
+
+-- Today's shift so far: only what has been decided yet.
+local function dbToday()
+	local rows = {}
+	local secured, anomalies, falseAlarms, compacted = 0, 0, 0, 0
+	local function add(address, entry, decision, extra)
+		local verdict
+		if entry.Anomaly then
+			anomalies += 1
+			if decision == "Quarantine" then
+				verdict, secured = "Secured", secured + 1
+			else
+				verdict, compacted = "Anomaly compacted", compacted + 1
+			end
+		elseif decision == "Quarantine" then
+			verdict, falseAlarms = "False alarm", falseAlarms + 1
+		else
+			verdict = "Correct"
+		end
+		table.insert(rows, { Address = address, Label = entry.Label, Anomaly = entry.Anomaly, Variant = entry.Variant, Decision = decision, Verdict = verdict, Extra = extra })
+	end
+	for i, stop in dayCfg.Stops do
+		local d = state.Decisions[i]
+		if d then
+			add(DayConfig.Address(stop, dayCfg.Street), FindCatalog[stop.Find], d, false)
+		end
+	end
+	for _, ex in extras do
+		if ex.Decision then
+			add(extraAddress(ex), ex.Rec.Entry, ex.Decision, true)
+		end
+	end
+	return {
+		Day = state.Day,
+		Street = dayCfg.Street,
+		Live = true,
+		Rows = dbRows(rows),
+		Secured = secured,
+		Anomalies = anomalies,
+		FalseAlarms = falseAlarms,
+		Compacted = compacted,
+		Missed = 0,
+		Escaped = 0,
+		Pay = 0,
+		Bags = unloadedToday.Bags,
+		EndedEarly = false,
+	}
+end
+
+local function databaseData()
+	local days = {}
+	local finished = state.Phase == "Night" or state.Phase == "Home" or state.Phase == "Complete"
+	for d = 1, state.Day do
+		local log = runLog[d]
+		if d == state.Day and not finished then
+			table.insert(days, dbToday())
+		elseif log and log.Report then
+			table.insert(days, dbDay(log.Report))
+		end
+	end
+	local seen, contained = {}, {}
+	for _, day in days do
+		for _, r in day.Rows do
+			if r.Anomaly and r.Variant then
+				seen[r.Variant] = (seen[r.Variant] or 0) + 1
+				if r.Decision == "Quarantine" then
+					contained[r.Variant] = (contained[r.Variant] or 0) + 1
+				end
+			end
+		end
+	end
+	local files = {}
+	for _, v in HomeCatalog.Order do
+		local t = HomeCatalog.Threats[v]
+		local entry
+		for _, e in FindCatalog do
+			if e.Variant == v then
+				entry = e
+				break
+			end
+		end
+		table.insert(files, {
+			Variant = v,
+			Name = t.Name,
+			Label = entry and entry.Label or "?",
+			Kind = entry and entry.Kind or "?",
+			Sign = t.Sign,
+			Cure = t.Cure,
+			Price = t.Price,
+			Seen = seen[v] or 0,
+			Contained = contained[v] or 0,
+		})
+	end
+	return {
+		Day = state.Day,
+		Phase = state.Phase,
+		Days = days,
+		Files = files,
+		Heap = heap.Bags,
+		Wallet = wallet,
+		Repair = repairDue,
+	}
+end
+
+local function openDatabase(player: Player, screen: BasePart?)
+	if not state then
+		return
+	end
+	FxEvent:FireClient(player, { Kind = "Database", Data = databaseData(), Part = screen })
+end
+for _, pc in CollectionService:GetTagged("GM_Computer") do
+	if pc:IsDescendantOf(world.Folder) then
+		local pp = pc:FindFirstChild("DatabasePrompt", true)
+		if pp and pp:IsA("ProximityPrompt") then
+			pp.Triggered:Connect(function(player)
+				openDatabase(player, pp.Parent :: BasePart)
+			end)
+		end
+	end
+end
+
 RequestEvent.OnServerEvent:Connect(function(player, what, arg)
 	if not state then
 		return
@@ -2871,6 +3195,8 @@ RequestEvent.OnServerEvent:Connect(function(player, what, arg)
 		Actions.Torch(player)
 	elseif what == "Sleep" then
 		Actions.Sleep(player)
+	elseif what == "Database" then
+		openDatabase(player, nil)
 	end
 end)
 
@@ -3175,6 +3501,13 @@ if IS_STUDIO then
 				table.insert(out, string.format("%d:%s@%d open=%s picked=%s dec=%s esc=%d", k, ex.Cfg.Find, ex.Cfg.At, tostring(extraOpen(ex)), tostring(ex.Picked), tostring(ex.Decision), ex.Escapes))
 			end
 			return table.concat(out, " | ")
+		elseif cmd == "db" then
+			return HttpService:JSONEncode(databaseData())
+		elseif cmd == "ambient" then
+			if args[1] then
+				Ambient.Force(args[1])
+			end
+			return Ambient.Count()
 		elseif cmd == "wallet" then
 			if args[1] then
 				wallet = args[1]
@@ -3402,6 +3735,7 @@ function TourState:BuildSettlement()
 			Address = if stop.Kind then stop.Number .. ", " .. cfg.Street else stop.Number .. " " .. cfg.Street,
 			Label = entry.Label,
 			Anomaly = entry.Anomaly,
+			Variant = entry.Variant,
 			Decision = decision or "None",
 			Verdict = verdict,
 		}
@@ -3442,7 +3776,7 @@ local P = Layout.P
 
 local WorldBuilder = {}
 local WORLD_NAME = "GarbageManWorld"
-local BUILD_VERSION = 23
+local BUILD_VERSION = 25
 
 local C = {
 	Asphalt = Color3.fromRGB(34, 34, 37),
@@ -3699,6 +4033,54 @@ local function setupLighting()
 	dof.FocusDistance = 30
 	dof.InFocusRadius = 45
 	dof.NearIntensity = 0
+end
+
+-- Sky: 0 = dusk (the shift starts at the depot, the sun has just set), 1 = night (from
+-- departure on). GameServer blends between the two; setupLighting sets the night.
+local function rgb(r, g, b)
+	return Color3.fromRGB(r, g, b)
+end
+local SKY = {
+	[0] = {
+		Clock = 18.75, Brightness = 1.1, Ambient = rgb(66, 58, 70), Outdoor = rgb(120, 100, 112),
+		Fog = rgb(72, 56, 68), FogStart = 70, FogEnd = 420, AtmoColor = rgb(150, 108, 106), AtmoDecay = rgb(96, 62, 82),
+		Density = 0.3, Haze = 1.8, Exposure = 0, Tint = rgb(255, 226, 210), Saturation = -0.15,
+	},
+	[1] = {
+		Clock = 24.5, Brightness = 0.6, Ambient = rgb(40, 42, 54), Outdoor = rgb(72, 76, 98),
+		Fog = rgb(12, 14, 20), FogStart = 40, FogEnd = 240, AtmoColor = rgb(24, 26, 34), AtmoDecay = rgb(10, 10, 16),
+		Density = 0.38, Haze = 1.4, Exposure = -0.25, Tint = rgb(205, 214, 235), Saturation = -0.35,
+	},
+}
+function WorldBuilder.SetSky(a: number)
+	a = math.clamp(a, 0, 1)
+	local d, n = SKY[0], SKY[1]
+	local function num(k)
+		return d[k] + (n[k] - d[k]) * a
+	end
+	local function col(k)
+		return d[k]:Lerp(n[k], a)
+	end
+	Lighting.ClockTime = num("Clock") % 24
+	Lighting.Brightness = num("Brightness")
+	Lighting.Ambient = col("Ambient")
+	Lighting.OutdoorAmbient = col("Outdoor")
+	Lighting.FogColor = col("Fog")
+	Lighting.FogStart = num("FogStart")
+	Lighting.FogEnd = num("FogEnd")
+	Lighting.ExposureCompensation = num("Exposure")
+	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
+	if atmo then
+		atmo.Color = col("AtmoColor")
+		atmo.Decay = col("AtmoDecay")
+		atmo.Density = num("Density")
+		atmo.Haze = num("Haze")
+	end
+	local grade = Lighting:FindFirstChild("GM_Grade")
+	if grade and grade:IsA("ColorCorrectionEffect") then
+		grade.TintColor = col("Tint")
+		grade.Saturation = num("Saturation")
+	end
 end
 
 ---------------------------------------------------------------- depot
@@ -4332,12 +4714,25 @@ local function buildPlayground(f)
 		end
 	end
 	gp("SwingBeam", Vector3.new(8.8, 0.4, 0.4), -4, 8, 0, metal)
+	-- The straight swing (k = 1) is a model of its own: now and then a ghost girl sits on
+	-- it and it swings (Ambient on the server decides, the clients animate it).
+	local ghostSwing = Instance.new("Model")
+	ghostSwing.Name = "GhostSwing"
+	ghostSwing:SetAttribute("Hinge", h * Layout.GhostSwingHinge)
+	ghostSwing.Parent = g
 	for k, sx in { -6, -2 } do
 		local tilt = if k == 2 then CFrame.Angles(0.35, 0, 0.1) else CFrame.identity
 		for _, ox in { -0.7, 0.7 } do
-			gp("SwingChain", Vector3.new(0.1, 5.6, 0.1), sx + ox, 5.2, 0, Color3.fromRGB(150, 150, 150), { CanCollide = false }, tilt)
+			local c = gp("SwingChain", Vector3.new(0.1, 5.6, 0.1), sx + ox, 5.2, 0, Color3.fromRGB(150, 150, 150), { CanCollide = false }, tilt)
+			if k == 1 then
+				c.Parent = ghostSwing
+			end
 		end
-		gp("SwingSeat", Vector3.new(1.8, 0.2, 0.8), sx, 2.4, if k == 2 then 1 else 0, Color3.fromRGB(40, 40, 40), nil, tilt)
+		local seat = gp("SwingSeat", Vector3.new(1.8, 0.2, 0.8), sx, 2.4, if k == 2 then 1 else 0, Color3.fromRGB(40, 40, 40), nil, tilt)
+		if k == 1 then
+			seat.Parent = ghostSwing
+			ghostSwing.PrimaryPart = seat
+		end
 	end
 	-- Slide: ladder tower + chute
 	gp("SlideTower", Vector3.new(3, 5, 3), 7, 2.5, 3, Color3.fromRGB(150, 60, 40))
@@ -4467,22 +4862,23 @@ local function buildTower(f)
 end
 
 -- The garbage heap behind the tipping edge: a dirt pit with berms, a tally board and
--- a flood light. The heap itself (a dome of trash with the newest bags on top) is
--- drawn by GameServer from the run's bag count (Layout.HeapShape / HeapBagCF).
+-- a flood light. The heap itself (bags stacked on bags) is drawn by GameServer from
+-- the run's bag count (Layout.HeapBagCF).
 WorldBuilder.HeapStages = 8 -- kept for old callers
 local BAG_COLORS = { Color3.fromRGB(18, 18, 20), Color3.fromRGB(24, 30, 24), Color3.fromRGB(34, 34, 38), Color3.fromRGB(22, 22, 30), Color3.fromRGB(150, 140, 110) }
--- One piece of the heap's surface: mostly bags, now and then a crate or a can.
+-- One bag of the heap: a squashed, tied garbage bag like the ones at the curb (a few
+-- in other colours). Solid, so the crew can climb the pile.
+local function sphereMesh(p: BasePart)
+	local m = Instance.new("SpecialMesh")
+	m.MeshType = Enum.MeshType.Sphere
+	m.Parent = p
+end
 function WorldBuilder.HeapBag(parent: Instance, k: number, cf: CFrame): BasePart
-	local kind = if k % 9 == 4 then "crate" elseif k % 7 == 3 then "can" else "bag"
-	local p
-	if kind == "crate" then
-		p = part(parent, "HeapCrate", Vector3.new(2, 1.4, 1.6), cf, Color3.fromRGB(110, 90, 60), { Material = Enum.Material.Wood })
-	elseif kind == "can" then
-		p = part(parent, "HeapCan", Vector3.new(1.2, 0.8, 0.8), cf, Color3.fromRGB(120, 124, 128), { Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder })
-	else
-		p = part(parent, "HeapBag", Vector3.new(2.3, 1.7, 2.1), cf, BAG_COLORS[k % #BAG_COLORS + 1], { Shape = Enum.PartType.Ball, Reflectance = 0.05, Material = Enum.Material.Plastic })
-	end
-	p.CanCollide = false
+	local color = if k % 11 == 7 then BAG_COLORS[5] elseif k % 6 == 2 then BAG_COLORS[2] else BAG_COLORS[(k % 3 == 0) and 3 or 1]
+	local p = part(parent, "HeapBag", Vector3.new(2.5, 1.9, 2.3), cf, color, { Reflectance = 0.06, Material = Enum.Material.SmoothPlastic })
+	sphereMesh(p)
+	local knot = part(parent, "HeapKnot", Vector3.new(0.55, 0.6, 0.55), cf * CFrame.new(0, 0.95, 0.2), color, { CanCollide = false, CanQuery = false, CastShadow = false })
+	sphereMesh(knot)
 	return p
 end
 
@@ -4497,10 +4893,7 @@ local function buildHeap(root)
 		part(f, "Berm", Vector3.new(5, 3, 30), CFrame.new(P(sx * 38, 0.8, tz - 16)) * CFrame.Angles(0, 0, math.rad(sx * 18)), dirt, { Material = Enum.Material.Ground })
 	end
 	part(f, "Berm", Vector3.new(80, 3, 5), CFrame.new(P(0, 0.8, tz - 31.5)) * CFrame.Angles(math.rad(18), 0, 0), dirt, { Material = Enum.Material.Ground })
-	-- The heap: a dome (hidden while there is none) and the bags on its surface.
-	local core = part(f, "HeapCore", Vector3.new(4, 2, 4), CFrame.new(c), Color3.fromRGB(30, 28, 24), { Shape = Enum.PartType.Ball, Material = Enum.Material.Ground })
-	core.Transparency = 1
-	core.CanCollide = false
+	-- The heap: stacked bags only (GameServer fills the folder).
 	folder(f, "Bags")
 	-- Tally boards: one facing the road, one facing the yard (GameServer writes them).
 	plate(f, "HeapBoard", Vector3.new(10, 3, 0.2), P(24, 5.5, tz - 29), -Vector3.zAxis, C.Dark, "HEAP: 0 BAGS", Color3.fromRGB(250, 204, 21), nil, Enum.Font.GothamBlack)
@@ -4665,7 +5058,11 @@ local function buildTruck(root)
 		gui.Parent = door
 	end
 	-- Rear warning above the hopper
-	plate(m, "RearSign", Vector3.new(6.4, 0.9, 0.1), Vector3.new(0, 8.15, 9.06), Vector3.zAxis, C.Hazard, "IF IT MOVES, DON'T COMPACT IT", Color3.fromRGB(20, 20, 20), nil, Enum.Font.GothamBlack)
+	local rearSign = plate(m, "RearSign", Vector3.new(6.4, 0.9, 0.1), Vector3.new(0, 8.15, 9.06), Vector3.zAxis, C.Hazard, "DON'T COMPACT IF IT MOVES", Color3.fromRGB(20, 20, 20), nil, Enum.Font.GothamBlack)
+	local rearLabel = rearSign:FindFirstChild("Label", true)
+	if rearLabel and rearLabel:IsA("TextLabel") then
+		rearLabel.TextWrapped = false -- always one line
+	end
 
 	local function lamp(name, size, cf, color, lightClass, props)
 		local p = part(m, name, size, cf, color, { Material = Enum.Material.Neon, CanCollide = false })
@@ -4763,6 +5160,62 @@ local function buildTruck(root)
 end
 
 ---------------------------------------------------------------- public
+-- An old beige CRT computer: the BAG BUSTERS incident database (GameServer opens it
+-- for whoever uses the prompt). `base` stands on the floor, LookVector = where the
+-- screen faces. On a desk at home, on a steel cabinet in the depot.
+local function computer(parent, name: string, base: CFrame, onDesk: boolean)
+	local m = Instance.new("Model")
+	m.Name = name
+	m.Parent = parent
+	local function cp(n, size, x, y, z, color, props)
+		return part(m, n, size, base * CFrame.new(x, y, z), color, props)
+	end
+	local top
+	if onDesk then
+		top = 2.6
+		cp("DeskTop", Vector3.new(3, 0.2, 2), 0, top - 0.1, 0, Color3.fromRGB(96, 72, 50), { Material = Enum.Material.Wood })
+		for _, lx in { -1.35, 1.35 } do
+			for _, lz in { -0.85, 0.85 } do
+				cp("DeskLeg", Vector3.new(0.2, top - 0.2, 0.2), lx, (top - 0.2) / 2, lz, Color3.fromRGB(80, 60, 42), { Material = Enum.Material.Wood })
+			end
+		end
+		cp("Chair", Vector3.new(1.4, 0.2, 1.4), 0, 1.6, -1.8, Color3.fromRGB(40, 40, 44))
+		cp("ChairBack", Vector3.new(1.4, 1.6, 0.2), 0, 2.5, -2.5, Color3.fromRGB(40, 40, 44))
+	else
+		top = 3
+		cp("Cabinet", Vector3.new(2.4, top, 1.8), 0, top / 2, 0, Color3.fromRGB(70, 76, 82), { Material = Enum.Material.DiamondPlate })
+		cp("CabinetSign", Vector3.new(2, 0.5, 0.05), 0, top - 0.5, -0.93, C.Hazard)
+	end
+	local beige = Color3.fromRGB(196, 186, 160)
+	cp("Monitor", Vector3.new(1.8, 1.5, 1.5), 0, top + 0.85, 0.15, beige)
+	cp("MonitorBase", Vector3.new(1, 0.2, 0.8), 0, top + 0.1, 0.15, beige)
+	cp("Keyboard", Vector3.new(1.6, 0.12, 0.55), 0, top + 0.06, -0.75, beige)
+	cp("Tower", Vector3.new(0.6, 1.4, 1.4), if onDesk then -1.1 else 0.95, top + 0.7, 0.2, beige)
+	local screen = cp("Screen", Vector3.new(1.45, 1.1, 0.05), 0, top + 0.9, -0.62, Color3.fromRGB(8, 22, 12), { Material = Enum.Material.Neon, CanCollide = false })
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "ScreenGui"
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 80
+	gui.LightInfluence = 0
+	local t = Instance.new("TextLabel")
+	t.Name = "Label"
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = 1
+	t.Text = "BAG BUSTERS\nINCIDENT DB\n\n> READY_"
+	t.TextScaled = true
+	t.TextXAlignment = Enum.TextXAlignment.Left
+	t.Font = Enum.Font.Code
+	t.TextColor3 = Color3.fromRGB(90, 255, 120)
+	t.Parent = gui
+	gui.Parent = screen
+	light(screen, "SurfaceLight", { Face = Enum.NormalId.Front, Range = 7, Angle = 120, Brightness = 0.6, Color = Color3.fromRGB(90, 255, 120) })
+	local pp = prompt(screen, "DatabasePrompt", "Open database", "Incident database", Enum.KeyCode.E, 0, 8)
+	pp.Enabled = true
+	CollectionService:AddTag(m, "GM_Computer")
+	return m
+end
+
 local function refs(root)
 	local truck = root:FindFirstChild("Truck")
 	local window = root.Depot.QuarantineWindow
@@ -5094,11 +5547,36 @@ local function buildBackdrop(root)
 	CollectionService:AddTag(beacon, "GM_RedBlink")
 end
 
+-- The place's template SpawnLocation sits at the world origin, which is now in a front
+-- garden on the west side of the loop. Move every spawn plate under the crew's start
+-- spot in the depot and hide it (the server places the crew there anyway).
+local function hideSpawns()
+	local spot = Layout.PlayerStart.Position
+	for _, d in workspace:GetDescendants() do
+		if d:IsA("SpawnLocation") then
+			d.Anchored = true
+			d.Size = Vector3.new(6, 0.2, 6)
+			d.CFrame = CFrame.new(spot.X, 0.05, spot.Z)
+			d.Transparency = 1
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+			d.CastShadow = false
+			for _, c in d:GetChildren() do
+				if c:IsA("Decal") or c:IsA("Texture") then
+					c.Transparency = 1
+				end
+			end
+		end
+	end
+end
+
 function WorldBuilder.Build(day)
 	local old = workspace:FindFirstChild(WORLD_NAME)
 	if old then
 		old:Destroy()
 	end
+	hideSpawns()
 	setupLighting()
 	local root = Instance.new("Folder")
 	root.Name = WORLD_NAME
@@ -5109,6 +5587,8 @@ function WorldBuilder.Build(day)
 	buildBounds(root)
 	buildBackdrop(root)
 	buildHome(root)
+	computer(root:FindFirstChild("Depot") or root, "DepotComputer", Layout.DepotComputer, false)
+	computer(root:FindFirstChild("Home") or root, "HomeComputer", Layout.HomeComputer, true)
 	local truck = buildTruck(root)
 	buildSpareTruck(root, truck)
 	folder(root, "Runtime")
@@ -5120,6 +5600,7 @@ end
 function WorldBuilder.Ensure(day)
 	local root = workspace:FindFirstChild(WORLD_NAME)
 	if root and root:GetAttribute("BuildVersion") == BUILD_VERSION then
+		hideSpawns()
 		return refs(root)
 	end
 	return WorldBuilder.Build(day)
@@ -6903,6 +7384,362 @@ function HomeNight.ClearScares()
 end
 
 return HomeNight
+]==])
+put("server", "ModuleScript", "Ambient", [==[
+-- Ambient: life in Hollow Lane during the shift. A few night walkers go from one
+-- house's front door to another's; now and then one of them is wrong (walks backwards,
+-- is far too tall, or just stands under a lamp and watches). And sometimes a pale girl
+-- sits on the playground swing. None of them chase anyone or block anything: they are
+-- atmosphere only, not pickups.
+--
+-- The server only decides who appears where and when (the same for the whole crew).
+-- Every client builds and moves its own copies (GarbageManAmbient), so walking is
+-- smooth and free of physics. Shared state lives in ReplicatedStorage.GarbageMan.Ambient:
+--   Rigs     Model templates (R15, made from HumanoidDescriptions, no scripts)
+--   Walkers  one StringValue per figure, Value = JSON { Kind, Rig, Route|Spot, T0, Speed }
+--   attributes GhostOn (bool), GhostT0 (server time the girl appeared)
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+local Workspace = game:GetService("Workspace")
+
+local GM = ReplicatedStorage:WaitForChild("GarbageMan")
+local Layout = require(GM:WaitForChild("Shared"):WaitForChild("Layout"))
+
+local Ambient = {}
+
+local MAX_WALKERS = 3 -- ordinary passers-by at a time
+local SPAWN_EVERY = 6 -- seconds between spawn attempts
+local SPAWN_CLEAR = 45 -- no one pops out of a door closer than this to the crew
+local WALK_SPEED = { 4.2, 5.4 } -- studs per second
+local ODD_CHANCE = { 0.12, 0.25, 0.35 } -- per spawn, by day (last value for later days)
+local GHOST_CHECK = 12 -- seconds between rolls for the girl on the swing
+local GHOST_CHANCE = { 0.2, 0.3, 0.4 }
+local GHOST_COOLDOWN = 100
+local GHOST_MAX = 50 -- seconds she stays at most
+local GHOST_SEEN_FROM = 110 -- someone must be within this distance for her to appear...
+local GHOST_NOT_CLOSER = 35 -- ...but no one this close
+local GHOST_VANISH = 16 -- she is gone when someone comes this close
+local GHOST_TORCH = 45 -- or when a torch shines on her from within this range
+
+-- Body colours of the walkers' rigs: { skin, coat, trousers }.
+local RIGS = {
+	Walker1 = { Color3.fromRGB(234, 192, 160), Color3.fromRGB(60, 66, 80), Color3.fromRGB(40, 40, 46) },
+	Walker2 = { Color3.fromRGB(160, 110, 80), Color3.fromRGB(110, 60, 50), Color3.fromRGB(50, 48, 44) },
+	Walker3 = { Color3.fromRGB(205, 160, 125), Color3.fromRGB(70, 90, 70), Color3.fromRGB(60, 56, 70) },
+	Walker4 = { Color3.fromRGB(110, 76, 56), Color3.fromRGB(150, 140, 120), Color3.fromRGB(36, 36, 40) },
+	Walker5 = { Color3.fromRGB(240, 210, 180), Color3.fromRGB(40, 40, 44), Color3.fromRGB(80, 70, 60) },
+	Pale = { Color3.fromRGB(200, 204, 210), Color3.fromRGB(26, 26, 30), Color3.fromRGB(26, 26, 30) },
+	Girl = { Color3.fromRGB(214, 222, 232), Color3.fromRGB(200, 210, 224), Color3.fromRGB(200, 210, 224) },
+}
+local WALKER_RIGS = { "Walker1", "Walker2", "Walker3", "Walker4", "Walker5" }
+
+local folder: Folder
+local walkersFolder: Folder
+local active = {} -- [StringValue] = { Kind, Until, Doors = { a, b }, Spot }
+local nextId = 0
+local spawnAcc = 0
+local ghostAcc = 0
+local ghostUntil = 0
+local ghostCooldownUntil = 0
+local rng = Random.new()
+
+local HOUSES = {}
+for i, site in Layout.Sites do
+	if site.Kind == "house" then
+		table.insert(HOUSES, i)
+	end
+end
+
+local function now(): number
+	return Workspace:GetServerTimeNow()
+end
+
+local function makeRig(name: string, colors)
+	local d = Instance.new("HumanoidDescription")
+	d.HeadColor = colors[1]
+	d.LeftArmColor, d.RightArmColor, d.TorsoColor = colors[2], colors[2], colors[2]
+	d.LeftLegColor, d.RightLegColor = colors[3], colors[3]
+	local ok, model = pcall(function()
+		return Players:CreateHumanoidModelFromDescription(d, Enum.HumanoidRigType.R15)
+	end)
+	if not ok or not model then
+		warn("[GarbageMan] Ambient: could not make rig " .. name .. ": " .. tostring(model))
+		return
+	end
+	model.Name = name
+	local animate = model:FindFirstChild("Animate")
+	if animate then
+		animate:Destroy() -- the clients play the walk themselves
+	end
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") then
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			p.Anchored = p.Name == "HumanoidRootPart"
+		end
+	end
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	end
+	model.Parent = folder:FindFirstChild("Rigs")
+end
+
+function Ambient.Init()
+	folder = GM:FindFirstChild("Ambient") or Instance.new("Folder")
+	folder.Name = "Ambient"
+	folder:ClearAllChildren()
+	local rigs = Instance.new("Folder")
+	rigs.Name = "Rigs"
+	rigs.Parent = folder
+	walkersFolder = Instance.new("Folder")
+	walkersFolder.Name = "Walkers"
+	walkersFolder.Parent = folder
+	folder:SetAttribute("GhostOn", false)
+	folder:SetAttribute("GhostT0", 0)
+	folder.Parent = GM
+	task.spawn(function()
+		for name, colors in RIGS do
+			makeRig(name, colors)
+		end
+		folder:SetAttribute("RigsReady", true)
+	end)
+end
+
+local function crewPositions(): { Vector3 }
+	local list = {}
+	for _, p in Players:GetPlayers() do
+		local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			table.insert(list, root.Position)
+		end
+	end
+	return list
+end
+
+local function nearest(pos: Vector3, list: { Vector3 }): number
+	local best = math.huge
+	for _, q in list do
+		best = math.min(best, (Vector3.new(q.X, pos.Y, q.Z) - pos).Magnitude)
+	end
+	return best
+end
+
+local function publish(spec, life: number)
+	nextId += 1
+	local v = Instance.new("StringValue")
+	v.Name = "W" .. nextId
+	v.Value = HttpService:JSONEncode(spec)
+	v.Parent = walkersFolder
+	active[v] = { Kind = spec.Kind, Until = now() + life, Doors = spec.Route and { spec.Route[1], spec.Route[2] } }
+end
+
+local function doorsInUse(): { [number]: boolean }
+	local used = {}
+	for _, w in active do
+		if w.Doors then
+			used[w.Doors[1]], used[w.Doors[2]] = true, true
+		end
+	end
+	return used
+end
+
+local function routeLength(a: number, b: number): number
+	local pts = Layout.WalkRoute(a, b)
+	local len = 0
+	for k = 2, #pts do
+		len += (pts[k] - pts[k - 1]).Magnitude
+	end
+	return len
+end
+
+-- A walk from a door no one is near to a door one to three houses along.
+local function spawnWalker(kind: string, crewPos: { Vector3 })
+	local used = doorsInUse()
+	local starts = {}
+	for k, i in HOUSES do
+		local door = Layout.WalkDoor(i)
+		if not used[i] and nearest(door, crewPos) > SPAWN_CLEAR then
+			table.insert(starts, k)
+		end
+	end
+	if #starts == 0 then
+		return
+	end
+	local ka = starts[rng:NextInteger(1, #starts)]
+	local kb = ((ka - 1 + (if rng:NextNumber() < 0.5 then -1 else 1) * rng:NextInteger(1, 3)) % #HOUSES) + 1
+	local a, b = HOUSES[ka], HOUSES[kb]
+	if used[b] then
+		return
+	end
+	local speed = rng:NextNumber(WALK_SPEED[1], WALK_SPEED[2])
+	local rig = WALKER_RIGS[rng:NextInteger(1, #WALKER_RIGS)]
+	if kind == "tall" then
+		speed, rig = 2.6, "Pale"
+	elseif kind == "backwards" then
+		speed = 3.4
+	end
+	local spec = { Kind = kind, Rig = rig, Route = { a, b }, T0 = now(), Speed = speed }
+	publish(spec, routeLength(a, b) / speed + 4)
+end
+
+-- A figure under an inner street lamp across the road from the crew, watching them.
+local function spawnWatcher(crewPos: { Vector3 })
+	local choices = {}
+	for _, u in Layout.InnerLampUs do
+		local spot = Layout.LampWaitSpot(u)
+		local d = nearest(spot, crewPos)
+		if d > 35 and d < 90 then
+			table.insert(choices, u)
+		end
+	end
+	if #choices == 0 then
+		return
+	end
+	local u = choices[rng:NextInteger(1, #choices)]
+	publish({ Kind = "watcher", Rig = "Pale", Spot = u, T0 = now() }, 40)
+end
+
+function Ambient.Clear()
+	for v in active do
+		v:Destroy()
+	end
+	table.clear(active)
+	if folder then
+		folder:SetAttribute("GhostOn", false)
+	end
+	ghostUntil = 0
+end
+
+local function swingSeat(): BasePart?
+	local w = Workspace:FindFirstChild("GarbageManWorld")
+	local pg = w and w:FindFirstChild("Playground", true)
+	local swing = pg and pg:FindFirstChild("GhostSwing")
+	return swing and swing:FindFirstChild("SwingSeat") :: BasePart?
+end
+
+-- The girl's head, roughly (for distances and torch checks).
+function Ambient.GhostPos(): Vector3?
+	if not folder or not folder:GetAttribute("GhostOn") then
+		return nil
+	end
+	local seat = swingSeat()
+	return seat and seat.Position + Vector3.new(0, 2.2, 0)
+end
+
+-- Something wrong close to `pos`? (adds fear like an anomaly does)
+function Ambient.NearWrong(pos: Vector3): boolean
+	local g = Ambient.GhostPos()
+	if g and (g - pos).Magnitude < 30 then
+		return true
+	end
+	return false
+end
+
+-- ctx = { Outdoor = bool (the shift is on the street), Day = number,
+--         Torches = { { Pos = Vector3, Dir = Vector3 } } }
+function Ambient.Tick(dt: number, ctx)
+	if not folder or not folder:GetAttribute("RigsReady") then
+		return
+	end
+	local t = now()
+	-- Retire figures whose walk is over (or all of them off shift).
+	for v, w in active do
+		if not ctx.Outdoor or t > w.Until then
+			v:Destroy()
+			active[v] = nil
+		end
+	end
+	if not ctx.Outdoor then
+		if folder:GetAttribute("GhostOn") then
+			folder:SetAttribute("GhostOn", false)
+		end
+		return
+	end
+	local crewPos = crewPositions()
+	local day = math.max(1, ctx.Day or 1)
+	-- Passers-by
+	spawnAcc += dt
+	if spawnAcc >= SPAWN_EVERY then
+		spawnAcc = 0
+		local normal, odd = 0, 0
+		for _, w in active do
+			if w.Kind == "normal" then
+				normal += 1
+			else
+				odd += 1
+			end
+		end
+		if odd == 0 and rng:NextNumber() < (ODD_CHANCE[day] or ODD_CHANCE[#ODD_CHANCE]) then
+			local r = rng:NextNumber()
+			if r < 0.34 then
+				spawnWatcher(crewPos)
+			else
+				spawnWalker(if r < 0.67 then "backwards" else "tall", crewPos)
+			end
+		elseif normal < MAX_WALKERS then
+			spawnWalker("normal", crewPos)
+		end
+	end
+	-- The girl on the swing
+	local seat = swingSeat()
+	if not seat then
+		return
+	end
+	local girl = seat.Position + Vector3.new(0, 2.2, 0)
+	if folder:GetAttribute("GhostOn") then
+		local gone = t > ghostUntil or nearest(girl, crewPos) < GHOST_VANISH
+		for _, torch in ctx.Torches or {} do
+			local to = girl - torch.Pos
+			if to.Magnitude < GHOST_TORCH and to.Unit:Dot(torch.Dir) > math.cos(math.rad(20)) then
+				gone = true
+			end
+		end
+		if gone then
+			folder:SetAttribute("GhostOn", false)
+			ghostCooldownUntil = t + GHOST_COOLDOWN
+		end
+	else
+		ghostAcc += dt
+		if ghostAcc >= GHOST_CHECK then
+			ghostAcc = 0
+			local d = nearest(girl, crewPos)
+			if t > ghostCooldownUntil and d < GHOST_SEEN_FROM and d > GHOST_NOT_CLOSER
+				and rng:NextNumber() < (GHOST_CHANCE[day] or GHOST_CHANCE[#GHOST_CHANCE]) then
+				folder:SetAttribute("GhostT0", t)
+				folder:SetAttribute("GhostOn", true)
+				ghostUntil = t + GHOST_MAX
+			end
+		end
+	end
+end
+
+-- Debug: force a figure ("normal", "backwards", "tall", "watcher") or the girl ("ghost").
+function Ambient.Force(kind: string)
+	local crewPos = crewPositions()
+	if kind == "ghost" then
+		folder:SetAttribute("GhostT0", now())
+		folder:SetAttribute("GhostOn", true)
+		ghostUntil = now() + GHOST_MAX
+	elseif kind == "watcher" then
+		spawnWatcher(crewPos)
+	else
+		spawnWalker(kind, {})
+	end
+end
+
+function Ambient.Count(): number
+	local n = 0
+	for _ in active do
+		n += 1
+	end
+	return n
+end
+
+return Ambient
 ]==])
 put("sps", "LocalScript", "GarbageManClient", [==[
 -- GarbageManClient: HUD, shop window, scanner readout, subtitles, sounds and visual
@@ -9201,6 +10038,868 @@ if player.Character then
 end
 
 RequestEvent:FireServer("Sync")
+]==])
+put("sps", "LocalScript", "GarbageManAmbient", [==[
+-- GarbageManAmbient: draws the life in Hollow Lane that the server's Ambient module
+-- schedules (ReplicatedStorage.GarbageMan.Ambient): passers-by walking from door to
+-- door, the odd wrong one among them, and the girl on the playground swing. Every
+-- figure is a local copy moved by CFrame (no physics, no collisions); all clients see
+-- the same walk because it is computed from the shared start time.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+local Workspace = game:GetService("Workspace")
+
+local GM = ReplicatedStorage:WaitForChild("GarbageMan")
+local Layout = require(GM:WaitForChild("Shared"):WaitForChild("Layout"))
+local Sounds = require(GM.Shared:WaitForChild("Sounds"))
+local amb = GM:WaitForChild("Ambient")
+local rigs = amb:WaitForChild("Rigs")
+local walkersFolder = amb:WaitForChild("Walkers")
+
+local WALK_ANIM = "rbxassetid://913402848" -- Roblox R15 walk
+local FADE = 1 -- seconds to appear at / disappear into a door
+local TALL_SCALE = 1.45
+local TALL_VANISH = 14 -- the tall one is gone when someone comes this close
+local WATCHER_VANISH = 22
+local SWING_AMPLITUDE = math.rad(32)
+local SWING_PERIOD = 2.5
+
+local holder = Instance.new("Folder")
+holder.Name = "GM_AmbientLocal"
+holder.Parent = Workspace
+
+local function now(): number
+	return Workspace:GetServerTimeNow()
+end
+
+local function crewPositions(): { Vector3 }
+	local list = {}
+	for _, p in Players:GetPlayers() do
+		local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			table.insert(list, root.Position)
+		end
+	end
+	return list
+end
+
+local function nearest(pos: Vector3, list: { Vector3 }): (number, Vector3?)
+	local best, at = math.huge, nil
+	for _, q in list do
+		local d = (Vector3.new(q.X, pos.Y, q.Z) - pos).Magnitude
+		if d < best then
+			best, at = d, q
+		end
+	end
+	return best, at
+end
+
+------------------------------------------------------------------ figures
+type Figure = {
+	Model: Model,
+	Root: BasePart,
+	Offset: number, -- root height above the ground
+	Parts: { { Part: BasePart, Base: number } },
+	Decals: { Decal },
+	Walk: AnimationTrack?,
+	Pose: { [Instance]: CFrame }?,
+	Alpha: number,
+}
+
+local function setAlpha(fig: Figure, a: number)
+	if math.abs(fig.Alpha - a) < 0.01 then
+		return
+	end
+	fig.Alpha = a
+	for _, e in fig.Parts do
+		e.Part.Transparency = 1 - (1 - e.Base) * a
+	end
+	for _, d in fig.Decals do
+		d.Transparency = 1 - a
+	end
+end
+
+local function loadTrack(model: Model, id: string): AnimationTrack?
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	if not hum then
+		return nil
+	end
+	local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator")
+	animator.Parent = hum
+	local anim = Instance.new("Animation")
+	anim.AnimationId = id
+	local ok, track = pcall(function()
+		return animator:LoadAnimation(anim)
+	end)
+	return if ok then track else nil
+end
+
+local function makeFigure(rigName: string, scale: number?, faceless: boolean?, partTransparency: number?): Figure?
+	local tpl = rigs:FindFirstChild(rigName) or rigs:WaitForChild(rigName, 5)
+	if not tpl then
+		return nil
+	end
+	local m = tpl:Clone() :: Model
+	if scale and scale ~= 1 then
+		m:ScaleTo(scale)
+	end
+	local root = m:FindFirstChild("HumanoidRootPart") :: BasePart
+	root.Anchored = true
+	local hum = m:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.EvaluateStateMachine = false -- moved by CFrame only
+	end
+	local minY = math.huge
+	local parts, decals = {}, {}
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			if d ~= root then
+				minY = math.min(minY, d.Position.Y - d.Size.Y / 2)
+				d.CastShadow = false
+				local base = partTransparency or d.Transparency
+				table.insert(parts, { Part = d, Base = base })
+			end
+		elseif d:IsA("Decal") then
+			if faceless then
+				d:Destroy()
+			else
+				table.insert(decals, d)
+			end
+		end
+	end
+	local fig: Figure = {
+		Model = m,
+		Root = root,
+		Offset = root.Position.Y - minY,
+		Parts = parts,
+		Decals = decals,
+		Alpha = -1,
+	}
+	setAlpha(fig, 0)
+	m.Parent = holder
+	return fig
+end
+
+-- Joint poses are written to the joints' Transform every frame (works for Motor6D and
+-- the newer AnimationConstraint joints, whose C0 is read-only).
+local function jointPose(m: Model, spec: { [string]: CFrame }): { [Instance]: CFrame }
+	local pose = {}
+	for name, cf in spec do
+		local j = m:FindFirstChild(name, true)
+		if j and (j:IsA("Motor6D") or j:IsA("AnimationConstraint")) then
+			pose[j] = cf
+		end
+	end
+	return pose
+end
+local function applyPose(pose: { [Instance]: CFrame }?)
+	if pose then
+		for j, cf in pose do
+			(j :: any).Transform = cf
+		end
+	end
+end
+
+local function destroyFigure(fig: Figure?)
+	if fig then
+		fig.Model:Destroy()
+	end
+end
+
+------------------------------------------------------------------ walkers
+type Walker = {
+	Spec: any,
+	Fig: Figure?,
+	Points: { Vector3 },
+	Cum: { number },
+	Total: number,
+	Facing: Vector3,
+	Gone: number?, -- local time a wrong one started to vanish
+}
+local walkers: { [StringValue]: Walker } = {}
+
+local function addWalker(v: StringValue)
+	local ok, spec = pcall(HttpService.JSONDecode, HttpService, v.Value)
+	if not ok then
+		return
+	end
+	local w: Walker = { Spec = spec, Points = {}, Cum = {}, Total = 0, Facing = Vector3.zAxis }
+	walkers[v] = w
+	task.spawn(function()
+		local fig
+		if spec.Kind == "tall" then
+			fig = makeFigure(spec.Rig, TALL_SCALE, true)
+		elseif spec.Kind == "watcher" then
+			fig = makeFigure(spec.Rig, 1.08, true)
+		else
+			fig = makeFigure(spec.Rig, 1, false)
+		end
+		if not fig or walkers[v] ~= w then
+			destroyFigure(fig)
+			return
+		end
+		w.Fig = fig
+		if spec.Kind == "watcher" then
+			-- Stands perfectly still. No idle sway, no breathing.
+			return
+		end
+		fig.Walk = loadTrack(fig.Model, WALK_ANIM)
+		if fig.Walk then
+			fig.Walk.Looped = true
+			fig.Walk:Play(0)
+			local rate = spec.Speed / 8
+			fig.Walk:AdjustSpeed(if spec.Kind == "backwards" then -rate else rate)
+		end
+		if spec.Kind == "tall" then
+			fig.Pose = jointPose(fig.Model, { Neck = CFrame.Angles(0.25, 0, 0.5) }) -- head hangs to one side
+		end
+	end)
+	if spec.Route then
+		w.Points = Layout.WalkRoute(spec.Route[1], spec.Route[2])
+		w.Cum[1] = 0
+		for k = 2, #w.Points do
+			w.Cum[k] = w.Cum[k - 1] + (w.Points[k] - w.Points[k - 1]).Magnitude
+		end
+		w.Total = w.Cum[#w.Points]
+		w.Facing = (w.Points[2] - w.Points[1]).Unit
+	end
+end
+
+local function removeWalker(v: Instance)
+	local w = walkers[v :: StringValue]
+	if w then
+		walkers[v :: StringValue] = nil
+		destroyFigure(w.Fig)
+	end
+end
+
+local function along(w: Walker, s: number): (Vector3, Vector3)
+	s = math.clamp(s, 0, w.Total)
+	for k = 2, #w.Points do
+		if s <= w.Cum[k] or k == #w.Points then
+			local a, b = w.Points[k - 1], w.Points[k]
+			local len = w.Cum[k] - w.Cum[k - 1]
+			local f = if len > 0 then (s - w.Cum[k - 1]) / len else 1
+			return a:Lerp(b, math.clamp(f, 0, 1)), (b - a).Unit
+		end
+	end
+	return w.Points[1], Vector3.zAxis
+end
+
+local function updateWalker(w: Walker, dt: number, crew: { Vector3 })
+	local fig = w.Fig
+	if not fig then
+		return
+	end
+	local spec = w.Spec
+	local t = now() - spec.T0
+	if spec.Kind == "watcher" then
+		local spot = Layout.LampWaitSpot(spec.Spot)
+		local d, at = nearest(spot, crew)
+		local look = if at then Vector3.new(at.X, spot.Y, at.Z) - spot else -Layout.RingOutward(spec.Spot)
+		if look.Magnitude > 0.1 then
+			w.Facing = w.Facing:Lerp(look.Unit, math.min(1, dt * 1.5))
+		end
+		local p = spot + Vector3.new(0, fig.Offset, 0)
+		fig.Root.CFrame = CFrame.lookAt(p, p + Vector3.new(w.Facing.X, 0, w.Facing.Z))
+		if not w.Gone and d < WATCHER_VANISH then
+			w.Gone = os.clock()
+		end
+		local a = if w.Gone then 1 - (os.clock() - w.Gone) / 0.25 else math.min(1, t / 2)
+		setAlpha(fig, math.clamp(a, 0, 1))
+		return
+	end
+	-- Walking: appear at the first door, walk, disappear into the last one.
+	local s = math.max(0, t - FADE * 0.5) * spec.Speed
+	local pos, dir = along(w, s)
+	local target = if spec.Kind == "backwards" then -dir else dir
+	w.Facing = w.Facing:Lerp(target, math.min(1, dt * 5))
+	local f = Vector3.new(w.Facing.X, 0, w.Facing.Z)
+	if f.Magnitude < 0.01 then
+		f = target
+	end
+	local p = pos + Vector3.new(0, fig.Offset, 0)
+	fig.Root.CFrame = CFrame.lookAt(p, p + f)
+	applyPose(fig.Pose)
+	local a = math.min(1, t / FADE)
+	if s >= w.Total then
+		local over = t - FADE * 0.5 - w.Total / spec.Speed
+		a = math.min(a, 1 - over / FADE)
+		if fig.Walk and fig.Walk.IsPlaying then
+			fig.Walk:Stop(0.3)
+		end
+	end
+	if spec.Kind == "tall" then
+		local d = nearest(pos, crew)
+		if not w.Gone and d < TALL_VANISH then
+			w.Gone = os.clock()
+		end
+	end
+	if w.Gone then
+		a = math.min(a, 1 - (os.clock() - w.Gone) / 0.4)
+	end
+	setAlpha(fig, math.clamp(a, 0, 1))
+end
+
+for _, v in walkersFolder:GetChildren() do
+	if v:IsA("StringValue") then
+		addWalker(v)
+	end
+end
+walkersFolder.ChildAdded:Connect(function(v)
+	if v:IsA("StringValue") then
+		addWalker(v)
+	end
+end)
+walkersFolder.ChildRemoved:Connect(removeWalker)
+
+------------------------------------------------------------------ the girl on the swing
+local ghost = {
+	Fig = nil :: Figure?,
+	Swing = nil :: Model?,
+	Home = {} :: { [BasePart]: CFrame },
+	Hair = nil :: BasePart?,
+	Lift = 0.6, -- root above the seat's centre so the lower torso rests on it
+	Amp = 0, -- current amplitude (radians)
+	Fading = nil :: number?, -- os.clock() when she started to fade
+	LastSide = 0,
+}
+
+local function findSwing(): Model?
+	local w = Workspace:FindFirstChild("GarbageManWorld")
+	local pg = w and w:FindFirstChild("Playground", true)
+	local s = pg and pg:FindFirstChild("GhostSwing")
+	return if s and s:IsA("Model") then s else nil
+end
+
+-- The girl sits: thighs forward, shins down, hands up on the chains, head bowed.
+local SEAT_POSE = {
+	LeftHip = CFrame.Angles(math.rad(90), 0, 0),
+	RightHip = CFrame.Angles(math.rad(90), 0, 0),
+	LeftKnee = CFrame.Angles(math.rad(-85), 0, 0),
+	RightKnee = CFrame.Angles(math.rad(-85), 0, 0),
+	LeftShoulder = CFrame.Angles(math.rad(160), 0, math.rad(14)),
+	RightShoulder = CFrame.Angles(math.rad(160), 0, math.rad(-14)),
+	LeftElbow = CFrame.Angles(math.rad(10), 0, 0),
+	RightElbow = CFrame.Angles(math.rad(10), 0, 0),
+	Neck = CFrame.Angles(math.rad(-12), 0, 0),
+}
+
+local function spawnGirl()
+	local swing = findSwing()
+	if not swing or not rigs:FindFirstChild("Girl") then
+		return
+	end
+	local fig = makeFigure("Girl", 0.72, true, 0.35)
+	if not fig then
+		return
+	end
+	ghost.Fig = fig
+	if ghost.Swing ~= swing then -- not still swinging from her last visit
+		ghost.Swing = swing
+		table.clear(ghost.Home)
+		for _, p in swing:GetChildren() do
+			if p:IsA("BasePart") then
+				ghost.Home[p] = p.CFrame
+			end
+		end
+	end
+	fig.Pose = jointPose(fig.Model, SEAT_POSE)
+	local lt = fig.Model:FindFirstChild("LowerTorso") :: BasePart?
+	local rootJoint = lt and lt:FindFirstChild("Root")
+	if lt and rootJoint and (rootJoint:IsA("Motor6D") or rootJoint:IsA("AnimationConstraint")) then
+		local rj = rootJoint :: any
+		local rel = rj.C0 * rj.C1:Inverse() -- root -> lower torso
+		ghost.Lift = 0.1 + lt.Size.Y / 2 - rel.Position.Y
+	end
+	for _, e in fig.Parts do
+		e.Part.Material = Enum.Material.SmoothPlastic
+	end
+	-- Long dark hair, a cold glow.
+	local head = fig.Model:FindFirstChild("Head") :: BasePart?
+	if head then
+		local hair = Instance.new("Part")
+		hair.Name = "Hair"
+		hair.Size = Vector3.new(0.95, 1.5, 0.3)
+		hair.Color = Color3.fromRGB(20, 20, 24)
+		hair.Material = Enum.Material.SmoothPlastic
+		hair.Anchored, hair.CanCollide, hair.CanQuery, hair.CanTouch, hair.CastShadow = true, false, false, false, false
+		hair.Parent = fig.Model
+		ghost.Hair = hair
+		table.insert(fig.Parts, { Part = hair, Base = 0.15 })
+		local glow = Instance.new("PointLight")
+		glow.Color = Color3.fromRGB(170, 200, 255)
+		glow.Range = 9
+		glow.Brightness = 0.7
+		glow.Shadows = false
+		glow.Parent = head
+	end
+	fig.Alpha = -1
+	setAlpha(fig, 0)
+	ghost.Fading = nil
+	ghost.Amp = SWING_AMPLITUDE
+end
+
+local function placeSwing(angle: number)
+	local swing = ghost.Swing
+	if not swing then
+		return
+	end
+	local hinge = swing:GetAttribute("Hinge")
+	if typeof(hinge) ~= "CFrame" then
+		return
+	end
+	local rot = hinge * CFrame.Angles(angle, 0, 0) * hinge:Inverse()
+	local seatHome: CFrame? = nil
+	for p, home in ghost.Home do
+		if p.Parent then
+			p.CFrame = rot * home
+			if p.Name == "SwingSeat" then
+				seatHome = home
+			end
+		end
+	end
+	local fig = ghost.Fig
+	if fig and seatHome then
+		local seatCF = rot * seatHome
+		local rootCF = seatCF * CFrame.new(0, ghost.Lift, 0.12)
+		fig.Root.CFrame = rootCF
+		applyPose(fig.Pose)
+		local head = fig.Model:FindFirstChild("Head") :: BasePart?
+		if ghost.Hair and head then
+			ghost.Hair.CFrame = head.CFrame * CFrame.new(0, -0.35, 0.42)
+		end
+	end
+end
+
+local function endSwing()
+	for p, home in ghost.Home do
+		if p.Parent then
+			p.CFrame = home
+		end
+	end
+	table.clear(ghost.Home)
+	ghost.Swing = nil
+	ghost.Amp = 0
+end
+
+local function squeak(part: BasePart)
+	local s = Instance.new("Sound")
+	s.SoundId = Sounds.Squeak
+	s.Volume = 0.35
+	s.PlaybackSpeed = 0.55
+	s.RollOffMaxDistance = 90
+	s.Parent = part
+	s:Play()
+	s.Ended:Once(function()
+		s:Destroy()
+	end)
+end
+
+local function updateGhost(dt: number)
+	local on = amb:GetAttribute("GhostOn") == true
+	if on and not ghost.Fig then
+		spawnGirl()
+	elseif not on and ghost.Fig and not ghost.Fading then
+		ghost.Fading = os.clock()
+	end
+	if not ghost.Swing then
+		return
+	end
+	local t = now() - (amb:GetAttribute("GhostT0") or 0)
+	local fig = ghost.Fig
+	if fig then
+		if ghost.Fading then
+			local a = 1 - (os.clock() - ghost.Fading) / 0.8
+			setAlpha(fig, math.clamp(a, 0, 1))
+			if a <= 0 then
+				destroyFigure(fig)
+				ghost.Fig = nil
+				ghost.Hair = nil
+			end
+		else
+			setAlpha(fig, math.clamp(t / 1.5, 0, 1))
+		end
+	else
+		-- She is gone; the empty swing slowly comes to rest.
+		ghost.Amp *= math.exp(-dt * 0.35)
+		if ghost.Amp < math.rad(1) then
+			endSwing()
+			return
+		end
+	end
+	local phase = math.sin(2 * math.pi * t / SWING_PERIOD)
+	placeSwing(ghost.Amp * phase)
+	local side = if phase > 0.97 then 1 elseif phase < -0.97 then -1 else 0
+	if side ~= 0 and side ~= ghost.LastSide then
+		local seat = ghost.Swing and ghost.Swing:FindFirstChild("SwingSeat")
+		if seat and seat:IsA("BasePart") and ghost.Amp > math.rad(8) then
+			squeak(seat)
+		end
+	end
+	if side ~= 0 then
+		ghost.LastSide = side
+	end
+end
+
+------------------------------------------------------------------ loop
+RunService.Heartbeat:Connect(function(dt)
+	local crew = crewPositions()
+	for _, w in walkers do
+		updateWalker(w, dt, crew)
+	end
+	updateGhost(dt)
+end)
+]==])
+put("sps", "LocalScript", "GarbageManDatabase", [==[
+-- GarbageManDatabase: the BAG BUSTERS incident database on the computers in the depot
+-- and at home. The server sends the data (Fx kind "Database") when someone uses a
+-- computer; this script shows it as a green-on-black terminal with four tabs:
+--   INCIDENTS  every anomaly and false alarm this run and what became of it
+--   SHIFTS     each day's numbers (today's shift live, so far)
+--   RUN        totals over the whole run
+--   FILES      one file per anomaly kind, unlocked once one was contained
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local GM = ReplicatedStorage:WaitForChild("GarbageMan")
+local Remotes = GM:WaitForChild("Remotes")
+local FxEvent = Remotes:WaitForChild("Fx") :: RemoteEvent
+
+local GREEN = Color3.fromRGB(90, 255, 120)
+local DIM = Color3.fromRGB(50, 150, 70)
+local AMBER = Color3.fromRGB(255, 190, 70)
+local RED = Color3.fromRGB(255, 90, 80)
+local BG = Color3.fromRGB(6, 14, 8)
+local WALK_AWAY = 14 -- the screen closes when you walk this far from the computer
+
+local function make(class: string, parent: Instance?, props: { [string]: any }): any
+	local o = Instance.new(class)
+	for k, v in props do
+		(o :: any)[k] = v
+	end
+	o.Parent = parent
+	return o
+end
+
+local gui = make("ScreenGui", player:WaitForChild("PlayerGui"), {
+	Name = "GarbageManDatabase",
+	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
+	DisplayOrder = 20,
+	Enabled = false,
+})
+make("Frame", gui, { Name = "Shade", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, BorderSizePixel = 0 })
+local frame = make("Frame", gui, {
+	Name = "Terminal",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromScale(0.78, 0.8),
+	BackgroundColor3 = BG,
+	BorderSizePixel = 0,
+})
+make("UICorner", frame, { CornerRadius = UDim.new(0, 14) })
+make("UIStroke", frame, { Color = DIM, Thickness = 3 })
+make("UISizeConstraint", frame, { MaxSize = Vector2.new(1100, 760) })
+make("UIPadding", frame, {
+	PaddingLeft = UDim.new(0, 18),
+	PaddingRight = UDim.new(0, 18),
+	PaddingTop = UDim.new(0, 14),
+	PaddingBottom = UDim.new(0, 14),
+})
+
+local title = make("TextLabel", frame, {
+	Name = "Title",
+	Size = UDim2.new(1, -60, 0, 28),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.Code,
+	TextColor3 = GREEN,
+	TextSize = 22,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Text = "BAG BUSTERS · INCIDENT DATABASE",
+})
+local close = make("TextButton", frame, {
+	Name = "Close",
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, 0, 0, 0),
+	Size = UDim2.fromOffset(48, 28),
+	BackgroundColor3 = Color3.fromRGB(20, 40, 24),
+	BorderSizePixel = 0,
+	Font = Enum.Font.Code,
+	TextColor3 = GREEN,
+	TextSize = 20,
+	Text = "[X]",
+	Modal = true, -- frees the mouse in first person while the screen is open
+})
+
+local tabsBar = make("Frame", frame, {
+	Name = "Tabs",
+	Position = UDim2.fromOffset(0, 36),
+	Size = UDim2.new(1, 0, 0, 30),
+	BackgroundTransparency = 1,
+})
+make("UIListLayout", tabsBar, { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 10) })
+
+local body = make("ScrollingFrame", frame, {
+	Name = "Body",
+	Position = UDim2.fromOffset(0, 76),
+	Size = UDim2.new(1, 0, 1, -100),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 8,
+	ScrollBarImageColor3 = DIM,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+})
+make("UIListLayout", body, { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder })
+
+local footer = make("TextLabel", frame, {
+	Name = "Footer",
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.fromScale(0, 1),
+	Size = UDim2.new(1, 0, 0, 18),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.Code,
+	TextColor3 = DIM,
+	TextSize = 15,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Text = "",
+})
+
+---------------------------------------------------------------- rendering
+local data: any = nil
+local tab = "INCIDENTS"
+local openAt: BasePart? = nil
+local lineNo = 0
+
+local function line(text: string, color: Color3?, size: number?)
+	lineNo += 1
+	make("TextLabel", body, {
+		Name = "Line",
+		LayoutOrder = lineNo,
+		Size = UDim2.new(1, -12, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		Font = Enum.Font.Code,
+		TextColor3 = color or GREEN,
+		TextSize = size or 17,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = text,
+	})
+end
+
+-- Pads to n characters (UTF-8 aware, so "—" and "…" count as one).
+local function pad(s: string, n: number): string
+	local len = utf8.len(s) or #s
+	if len > n then
+		return string.sub(s, 1, (utf8.offset(s, n) or n) - 1) .. "…"
+	end
+	return s .. string.rep(" ", n - len)
+end
+
+local function money(n: number): string
+	return if n < 0 then "-$" .. -n else "$" .. n
+end
+
+-- What became of an anomaly: secured, broke out, still in the compactor, missed.
+local function outcome(day, r): (string, Color3)
+	if r.Verdict == "Missed" then
+		return "MISSED", AMBER
+	elseif not r.Anomaly then
+		return "FALSE ALARM", AMBER
+	elseif r.Decision == "Quarantine" then
+		return "CONTAINED", GREEN
+	elseif day.Live then
+		return "IN COMPACTOR", RED
+	end
+	return "ESCAPED", RED
+end
+
+local function drawIncidents()
+	line(pad("DAY", 5) .. pad("ADDRESS", 30) .. pad("FILE", 16) .. "STATUS", DIM)
+	local any = false
+	for _, day in data.Days do
+		for _, r in day.Rows do
+			if r.Anomaly or r.Verdict == "False alarm" or (r.Verdict == "Missed" and r.Anomaly) then
+				any = true
+				local status, color = outcome(day, r)
+				-- The true name is only known once you have seen it: in the glass at night
+				-- (contained) or at home (it followed you).
+				local name = if r.Anomaly and (r.Decision == "Quarantine" or not day.Live) and r.Name then r.Name
+					elseif r.Anomaly then "UNKNOWN"
+					else "—"
+				line(pad(tostring(day.Day), 5) .. pad(r.Address, 30) .. pad(name, 16) .. status, color)
+			end
+		end
+	end
+	if not any then
+		line("No incidents on file.", DIM)
+	end
+end
+
+local function drawShifts()
+	if #data.Days == 0 then
+		line("No shifts on file yet.", DIM)
+		return
+	end
+	for _, d in data.Days do
+		line(string.format("DAY %d — %s%s", d.Day, d.Street or "Hollow Lane", if d.Live then "   [SHIFT IN PROGRESS]" elseif d.EndedEarly then "   [BLACKOUT]" else ""), if d.Live then AMBER else GREEN, 19)
+		line(string.format("  Pickups decided: %d    Anomalies contained: %d / %d    False alarms: %d", #d.Rows, d.Secured, d.Anomalies, d.FalseAlarms))
+		local second = string.format("  Compacted: %d", d.Compacted)
+		if not d.Live then
+			second ..= string.format("    Broke out overnight: %d    Missed: %d    Pay: %s", d.Escaped, d.Missed, money(d.Pay))
+		end
+		second ..= string.format("    Unloaded: %d bag%s", d.Bags, if d.Bags == 1 then "" else "s")
+		line(second, if d.Compacted > 0 then AMBER else GREEN)
+		if d.Home and d.Home.Threats > 0 then
+			line(string.format("  Night at home: %d / %d countered (%s spent)", d.Home.Countered, d.Home.Threats, money(d.Home.Spent)), if d.Home.Countered < d.Home.Threats then AMBER else GREEN)
+		end
+		line(" ")
+	end
+end
+
+local function drawRun()
+	local t = { Days = 0, Pickups = 0, Anomalies = 0, Secured = 0, False = 0, Compacted = 0, Escaped = 0, Missed = 0, Pay = 0, Threats = 0, Countered = 0, Spent = 0 }
+	for _, d in data.Days do
+		if not d.Live then
+			t.Days += 1
+		end
+		t.Pickups += #d.Rows
+		t.Anomalies += d.Anomalies
+		t.Secured += d.Secured
+		t.False += d.FalseAlarms
+		t.Compacted += d.Compacted
+		t.Escaped += d.Escaped
+		t.Missed += d.Missed
+		t.Pay += d.Pay
+		if d.Home then
+			t.Threats += d.Home.Threats
+			t.Countered += d.Home.Countered
+			t.Spent += d.Home.Spent
+		end
+	end
+	local rate = if t.Anomalies > 0 then math.floor(100 * t.Secured / t.Anomalies + 0.5) else 0
+	line(string.format("RUN — %d shift%s finished, now on day %d", t.Days, if t.Days == 1 then "" else "s", data.Day), GREEN, 19)
+	line(" ")
+	line(string.format("  Pickups decided ......... %d", t.Pickups))
+	line(string.format("  Anomalies contained ..... %d / %d  (%d%%)", t.Secured, t.Anomalies, rate), if rate >= 75 then GREEN else AMBER)
+	line(string.format("  False alarms ............ %d", t.False), if t.False > 0 then AMBER else GREEN)
+	line(string.format("  Compacted ............... %d  (broke out: %d)", t.Compacted, t.Escaped), if t.Compacted > 0 then RED else GREEN)
+	line(string.format("  Missed (blackout) ....... %d", t.Missed), if t.Missed > 0 then AMBER else GREEN)
+	line(string.format("  Nights at home .......... %d / %d countered, %s spent", t.Countered, t.Threats, money(t.Spent)))
+	line(" ")
+	line(string.format("  Earned .................. %s", money(t.Pay)))
+	line(string.format("  Wallet .................. %s", money(data.Wallet or 0)))
+	if (data.Repair or 0) > 0 then
+		line(string.format("  Compactor repair due .... %s", money(data.Repair)), RED)
+	end
+	line(string.format("  Garbage heap ............ %d bag%s", data.Heap or 0, if data.Heap == 1 then "" else "s"))
+end
+
+local function drawFiles()
+	line("Files unlock once one of a kind is contained (its true form seen behind the glass).", DIM)
+	line(" ")
+	for _, f in data.Files do
+		if f.Contained > 0 then
+			line(string.format("[%s]  scanner: %s    contained %d, seen %d", f.Name, f.Kind, f.Contained, f.Seen), GREEN, 19)
+			line("  On the route: " .. f.Label)
+			line("  If it follows you home: " .. f.Sign)
+			line(string.format("  Countermeasure: %s (%s)", f.Cure, money(f.Price)))
+		elseif f.Seen > 0 then
+			line(string.format("[??????]  seen %d time%s — contain one to open the file", f.Seen, if f.Seen == 1 then "" else "s"), AMBER, 19)
+			line("  On the route: " .. f.Label, AMBER)
+		else
+			line("[LOCKED]  ████████████", DIM, 19)
+		end
+		line(" ")
+	end
+end
+
+local tabButtons = {}
+local function render()
+	for _, c in body:GetChildren() do
+		if c:IsA("TextLabel") then
+			c:Destroy()
+		end
+	end
+	lineNo = 0
+	if not data then
+		return
+	end
+	for name, b in tabButtons do
+		b.BackgroundColor3 = if name == tab then DIM else Color3.fromRGB(20, 40, 24)
+		b.TextColor3 = if name == tab then BG else GREEN
+	end
+	title.Text = string.format("BAG BUSTERS · INCIDENT DATABASE · DAY %d", data.Day)
+	footer.Text = "> " .. string.lower(tab) .. "   ·   run memory only   ·   [X] to log off"
+	if tab == "INCIDENTS" then
+		drawIncidents()
+	elseif tab == "SHIFTS" then
+		drawShifts()
+	elseif tab == "RUN" then
+		drawRun()
+	else
+		drawFiles()
+	end
+	body.CanvasPosition = Vector2.zero
+end
+
+for k, name in { "INCIDENTS", "SHIFTS", "RUN", "FILES" } do
+	local b = make("TextButton", tabsBar, {
+		Name = name,
+		LayoutOrder = k,
+		Size = UDim2.fromOffset(130, 30),
+		BorderSizePixel = 0,
+		Font = Enum.Font.Code,
+		TextSize = 18,
+		Text = name,
+	})
+	tabButtons[name] = b
+	b.Activated:Connect(function()
+		tab = name
+		render()
+	end)
+end
+
+local function closeScreen()
+	gui.Enabled = false
+	openAt = nil
+end
+close.Activated:Connect(closeScreen)
+
+FxEvent.OnClientEvent:Connect(function(msg)
+	if type(msg) ~= "table" or msg.Kind ~= "Database" then
+		return
+	end
+	data = msg.Data
+	if msg.Part then
+		openAt = msg.Part
+	end
+	gui.Enabled = true
+	render()
+end)
+
+-- Walking away (or the computer vanishing) logs you off.
+RunService.Heartbeat:Connect(function()
+	if not gui.Enabled then
+		return
+	end
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if openAt and (not openAt.Parent or (root and (root.Position - openAt.Position).Magnitude > WALK_AWAY)) then
+		closeScreen()
+	end
+end)
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not processed and gui.Enabled and (input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Q) then
+		closeScreen()
+	end
+end)
 ]==])
 -- Build the level as Studio objects (the server reuses it if BuildVersion matches).
 local day = require(shared.DayConfig).Days[1]

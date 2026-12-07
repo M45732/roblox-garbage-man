@@ -15,6 +15,8 @@ Status: ✅ fertig · 🔧 in Arbeit / offen · 💡 Idee · ⛔ ausgeschlossen 
 | C — Größere Nachbarschaft | Ringstraße mit 12 Grundstücken, Spielplatz, begehbares Hochhaus, Depot-Einfahrt, Abladen auf den Müllberg | ✅ (Branch `ring-road`) |
 | Polish 07.12. | BAG-BUSTERS-Look, Pfeilpfad, Realistic-Licht, Verfolgerkamera im Truck, Flackern behoben, Fenster im Haus, Taschenlampe in der Hand | ✅ |
 | Straßenquadrat 07.12. | Quadrat mit abgerundeten Ecken, 12 Stopps (Spielplatz + Hochhaus), längere Vorgärten, Depot-Rundkurs mit Kippkante, Abladeszene, wachsender Müllberg | ✅ (Build 23, Branch `ring-road`) |
+| Leben 07.12. | Müllberg aus gestapelten Säcken, Passanten, falsche Passanten, Mädchen auf der Schaukel, Startplatte ins Depot | ✅ (Build 24, Branch `ring-road`) |
+| Datenbank 07.12. | PC mit Incident-Datenbank (Depot + zuhause), Abenddämmerung im Depot, Heckschild neu | ✅ (Build 25, Branch `ring-road`) |
 
 ## Als Nächstes (Vorschlag, Reihenfolge offen)
 
@@ -79,15 +81,32 @@ Ideen aus früheren Runden:
 
 Risiko: Mehr Täuschung kann sich unfair anfühlen. Jede neue Regel braucht einen lesbaren Hinweis.
 
-### FR-4 Dauerhafter Fortschritt (DataStore) — ⛔ ausgeschlossen
+### FR-4 Dauerhafter Fortschritt (DataStore) — 💡 gewünscht (07.12.), noch nicht gebaut
 
-Geld, Scanner und Müllberg sind nur im Speicher eines laufenden Spiels. Bei der Ringstraße hast du entschieden: keine neue dauerhafte Speicherung.
+Geld, Scanner, Müllberg und die Incident-Datenbank liegen nur im Speicher eines laufenden Spiels. Gewünscht sind jetzt (Entscheidung Q11):
+- **gespeicherte Runs:** abgeschlossene Runs mit allen Statistiken, auch pro Tag
+- **Leaderboard** (FR-9)
+
+Das braucht einen DataStore (G4 ist dafür gelockert).
 
 Risiken, falls doch gewünscht:
 - Datenverlust oder Duplikate bei Abstürzen
 - API-Limits
 - eine Migration bei jeder Änderung am Spielstand
 - Testen braucht veröffentlichte Places
+
+### FR-9 Leaderboard und Run-Statistik — 💡 gewünscht
+
+- **Nach dem Game Over:** ein Bildschirm „Run Report“ mit allen Statistiken, mit denselben Daten wie die Incident-Datenbank.
+- **Leaderboard:** zum Beispiel nach eingedämmten Anomalien, Trefferquote, Lohn und überstandenen Tagen. Eine Bestenliste im Spiel (Tafel im Depot) und/oder eine Roblox-Leaderstats-Spalte.
+- **Offen:**
+  - Wonach wird gerankt?
+  - Pro Spieler oder pro Crew (Koop)?
+  - Gibt es ein Wochen-Leaderboard?
+- **Risiken:**
+  - DataStore-Limits und Datenverlust (siehe FR-4)
+  - Cheaten über manipulierte Clients ist kaum möglich, weil der Server alles zählt
+  - Testen braucht einen veröffentlichten Place mit aktivierten API-Diensten
 
 ### FR-5 Verfolgungs-KI — ⛔ ausgeschlossen
 

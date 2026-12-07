@@ -11,7 +11,7 @@ local P = Layout.P
 
 local WorldBuilder = {}
 local WORLD_NAME = "GarbageManWorld"
-local BUILD_VERSION = 23
+local BUILD_VERSION = 25
 
 local C = {
 	Asphalt = Color3.fromRGB(34, 34, 37),
@@ -268,6 +268,54 @@ local function setupLighting()
 	dof.FocusDistance = 30
 	dof.InFocusRadius = 45
 	dof.NearIntensity = 0
+end
+
+-- Sky: 0 = dusk (the shift starts at the depot, the sun has just set), 1 = night (from
+-- departure on). GameServer blends between the two; setupLighting sets the night.
+local function rgb(r, g, b)
+	return Color3.fromRGB(r, g, b)
+end
+local SKY = {
+	[0] = {
+		Clock = 18.75, Brightness = 1.1, Ambient = rgb(66, 58, 70), Outdoor = rgb(120, 100, 112),
+		Fog = rgb(72, 56, 68), FogStart = 70, FogEnd = 420, AtmoColor = rgb(150, 108, 106), AtmoDecay = rgb(96, 62, 82),
+		Density = 0.3, Haze = 1.8, Exposure = 0, Tint = rgb(255, 226, 210), Saturation = -0.15,
+	},
+	[1] = {
+		Clock = 24.5, Brightness = 0.6, Ambient = rgb(40, 42, 54), Outdoor = rgb(72, 76, 98),
+		Fog = rgb(12, 14, 20), FogStart = 40, FogEnd = 240, AtmoColor = rgb(24, 26, 34), AtmoDecay = rgb(10, 10, 16),
+		Density = 0.38, Haze = 1.4, Exposure = -0.25, Tint = rgb(205, 214, 235), Saturation = -0.35,
+	},
+}
+function WorldBuilder.SetSky(a: number)
+	a = math.clamp(a, 0, 1)
+	local d, n = SKY[0], SKY[1]
+	local function num(k)
+		return d[k] + (n[k] - d[k]) * a
+	end
+	local function col(k)
+		return d[k]:Lerp(n[k], a)
+	end
+	Lighting.ClockTime = num("Clock") % 24
+	Lighting.Brightness = num("Brightness")
+	Lighting.Ambient = col("Ambient")
+	Lighting.OutdoorAmbient = col("Outdoor")
+	Lighting.FogColor = col("Fog")
+	Lighting.FogStart = num("FogStart")
+	Lighting.FogEnd = num("FogEnd")
+	Lighting.ExposureCompensation = num("Exposure")
+	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
+	if atmo then
+		atmo.Color = col("AtmoColor")
+		atmo.Decay = col("AtmoDecay")
+		atmo.Density = num("Density")
+		atmo.Haze = num("Haze")
+	end
+	local grade = Lighting:FindFirstChild("GM_Grade")
+	if grade and grade:IsA("ColorCorrectionEffect") then
+		grade.TintColor = col("Tint")
+		grade.Saturation = num("Saturation")
+	end
 end
 
 ---------------------------------------------------------------- depot
@@ -901,12 +949,25 @@ local function buildPlayground(f)
 		end
 	end
 	gp("SwingBeam", Vector3.new(8.8, 0.4, 0.4), -4, 8, 0, metal)
+	-- The straight swing (k = 1) is a model of its own: now and then a ghost girl sits on
+	-- it and it swings (Ambient on the server decides, the clients animate it).
+	local ghostSwing = Instance.new("Model")
+	ghostSwing.Name = "GhostSwing"
+	ghostSwing:SetAttribute("Hinge", h * Layout.GhostSwingHinge)
+	ghostSwing.Parent = g
 	for k, sx in { -6, -2 } do
 		local tilt = if k == 2 then CFrame.Angles(0.35, 0, 0.1) else CFrame.identity
 		for _, ox in { -0.7, 0.7 } do
-			gp("SwingChain", Vector3.new(0.1, 5.6, 0.1), sx + ox, 5.2, 0, Color3.fromRGB(150, 150, 150), { CanCollide = false }, tilt)
+			local c = gp("SwingChain", Vector3.new(0.1, 5.6, 0.1), sx + ox, 5.2, 0, Color3.fromRGB(150, 150, 150), { CanCollide = false }, tilt)
+			if k == 1 then
+				c.Parent = ghostSwing
+			end
 		end
-		gp("SwingSeat", Vector3.new(1.8, 0.2, 0.8), sx, 2.4, if k == 2 then 1 else 0, Color3.fromRGB(40, 40, 40), nil, tilt)
+		local seat = gp("SwingSeat", Vector3.new(1.8, 0.2, 0.8), sx, 2.4, if k == 2 then 1 else 0, Color3.fromRGB(40, 40, 40), nil, tilt)
+		if k == 1 then
+			seat.Parent = ghostSwing
+			ghostSwing.PrimaryPart = seat
+		end
 	end
 	-- Slide: ladder tower + chute
 	gp("SlideTower", Vector3.new(3, 5, 3), 7, 2.5, 3, Color3.fromRGB(150, 60, 40))
@@ -1036,22 +1097,23 @@ local function buildTower(f)
 end
 
 -- The garbage heap behind the tipping edge: a dirt pit with berms, a tally board and
--- a flood light. The heap itself (a dome of trash with the newest bags on top) is
--- drawn by GameServer from the run's bag count (Layout.HeapShape / HeapBagCF).
+-- a flood light. The heap itself (bags stacked on bags) is drawn by GameServer from
+-- the run's bag count (Layout.HeapBagCF).
 WorldBuilder.HeapStages = 8 -- kept for old callers
 local BAG_COLORS = { Color3.fromRGB(18, 18, 20), Color3.fromRGB(24, 30, 24), Color3.fromRGB(34, 34, 38), Color3.fromRGB(22, 22, 30), Color3.fromRGB(150, 140, 110) }
--- One piece of the heap's surface: mostly bags, now and then a crate or a can.
+-- One bag of the heap: a squashed, tied garbage bag like the ones at the curb (a few
+-- in other colours). Solid, so the crew can climb the pile.
+local function sphereMesh(p: BasePart)
+	local m = Instance.new("SpecialMesh")
+	m.MeshType = Enum.MeshType.Sphere
+	m.Parent = p
+end
 function WorldBuilder.HeapBag(parent: Instance, k: number, cf: CFrame): BasePart
-	local kind = if k % 9 == 4 then "crate" elseif k % 7 == 3 then "can" else "bag"
-	local p
-	if kind == "crate" then
-		p = part(parent, "HeapCrate", Vector3.new(2, 1.4, 1.6), cf, Color3.fromRGB(110, 90, 60), { Material = Enum.Material.Wood })
-	elseif kind == "can" then
-		p = part(parent, "HeapCan", Vector3.new(1.2, 0.8, 0.8), cf, Color3.fromRGB(120, 124, 128), { Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder })
-	else
-		p = part(parent, "HeapBag", Vector3.new(2.3, 1.7, 2.1), cf, BAG_COLORS[k % #BAG_COLORS + 1], { Shape = Enum.PartType.Ball, Reflectance = 0.05, Material = Enum.Material.Plastic })
-	end
-	p.CanCollide = false
+	local color = if k % 11 == 7 then BAG_COLORS[5] elseif k % 6 == 2 then BAG_COLORS[2] else BAG_COLORS[(k % 3 == 0) and 3 or 1]
+	local p = part(parent, "HeapBag", Vector3.new(2.5, 1.9, 2.3), cf, color, { Reflectance = 0.06, Material = Enum.Material.SmoothPlastic })
+	sphereMesh(p)
+	local knot = part(parent, "HeapKnot", Vector3.new(0.55, 0.6, 0.55), cf * CFrame.new(0, 0.95, 0.2), color, { CanCollide = false, CanQuery = false, CastShadow = false })
+	sphereMesh(knot)
 	return p
 end
 
@@ -1066,10 +1128,7 @@ local function buildHeap(root)
 		part(f, "Berm", Vector3.new(5, 3, 30), CFrame.new(P(sx * 38, 0.8, tz - 16)) * CFrame.Angles(0, 0, math.rad(sx * 18)), dirt, { Material = Enum.Material.Ground })
 	end
 	part(f, "Berm", Vector3.new(80, 3, 5), CFrame.new(P(0, 0.8, tz - 31.5)) * CFrame.Angles(math.rad(18), 0, 0), dirt, { Material = Enum.Material.Ground })
-	-- The heap: a dome (hidden while there is none) and the bags on its surface.
-	local core = part(f, "HeapCore", Vector3.new(4, 2, 4), CFrame.new(c), Color3.fromRGB(30, 28, 24), { Shape = Enum.PartType.Ball, Material = Enum.Material.Ground })
-	core.Transparency = 1
-	core.CanCollide = false
+	-- The heap: stacked bags only (GameServer fills the folder).
 	folder(f, "Bags")
 	-- Tally boards: one facing the road, one facing the yard (GameServer writes them).
 	plate(f, "HeapBoard", Vector3.new(10, 3, 0.2), P(24, 5.5, tz - 29), -Vector3.zAxis, C.Dark, "HEAP: 0 BAGS", Color3.fromRGB(250, 204, 21), nil, Enum.Font.GothamBlack)
@@ -1234,7 +1293,11 @@ local function buildTruck(root)
 		gui.Parent = door
 	end
 	-- Rear warning above the hopper
-	plate(m, "RearSign", Vector3.new(6.4, 0.9, 0.1), Vector3.new(0, 8.15, 9.06), Vector3.zAxis, C.Hazard, "IF IT MOVES, DON'T COMPACT IT", Color3.fromRGB(20, 20, 20), nil, Enum.Font.GothamBlack)
+	local rearSign = plate(m, "RearSign", Vector3.new(6.4, 0.9, 0.1), Vector3.new(0, 8.15, 9.06), Vector3.zAxis, C.Hazard, "DON'T COMPACT IF IT MOVES", Color3.fromRGB(20, 20, 20), nil, Enum.Font.GothamBlack)
+	local rearLabel = rearSign:FindFirstChild("Label", true)
+	if rearLabel and rearLabel:IsA("TextLabel") then
+		rearLabel.TextWrapped = false -- always one line
+	end
 
 	local function lamp(name, size, cf, color, lightClass, props)
 		local p = part(m, name, size, cf, color, { Material = Enum.Material.Neon, CanCollide = false })
@@ -1332,6 +1395,62 @@ local function buildTruck(root)
 end
 
 ---------------------------------------------------------------- public
+-- An old beige CRT computer: the BAG BUSTERS incident database (GameServer opens it
+-- for whoever uses the prompt). `base` stands on the floor, LookVector = where the
+-- screen faces. On a desk at home, on a steel cabinet in the depot.
+local function computer(parent, name: string, base: CFrame, onDesk: boolean)
+	local m = Instance.new("Model")
+	m.Name = name
+	m.Parent = parent
+	local function cp(n, size, x, y, z, color, props)
+		return part(m, n, size, base * CFrame.new(x, y, z), color, props)
+	end
+	local top
+	if onDesk then
+		top = 2.6
+		cp("DeskTop", Vector3.new(3, 0.2, 2), 0, top - 0.1, 0, Color3.fromRGB(96, 72, 50), { Material = Enum.Material.Wood })
+		for _, lx in { -1.35, 1.35 } do
+			for _, lz in { -0.85, 0.85 } do
+				cp("DeskLeg", Vector3.new(0.2, top - 0.2, 0.2), lx, (top - 0.2) / 2, lz, Color3.fromRGB(80, 60, 42), { Material = Enum.Material.Wood })
+			end
+		end
+		cp("Chair", Vector3.new(1.4, 0.2, 1.4), 0, 1.6, -1.8, Color3.fromRGB(40, 40, 44))
+		cp("ChairBack", Vector3.new(1.4, 1.6, 0.2), 0, 2.5, -2.5, Color3.fromRGB(40, 40, 44))
+	else
+		top = 3
+		cp("Cabinet", Vector3.new(2.4, top, 1.8), 0, top / 2, 0, Color3.fromRGB(70, 76, 82), { Material = Enum.Material.DiamondPlate })
+		cp("CabinetSign", Vector3.new(2, 0.5, 0.05), 0, top - 0.5, -0.93, C.Hazard)
+	end
+	local beige = Color3.fromRGB(196, 186, 160)
+	cp("Monitor", Vector3.new(1.8, 1.5, 1.5), 0, top + 0.85, 0.15, beige)
+	cp("MonitorBase", Vector3.new(1, 0.2, 0.8), 0, top + 0.1, 0.15, beige)
+	cp("Keyboard", Vector3.new(1.6, 0.12, 0.55), 0, top + 0.06, -0.75, beige)
+	cp("Tower", Vector3.new(0.6, 1.4, 1.4), if onDesk then -1.1 else 0.95, top + 0.7, 0.2, beige)
+	local screen = cp("Screen", Vector3.new(1.45, 1.1, 0.05), 0, top + 0.9, -0.62, Color3.fromRGB(8, 22, 12), { Material = Enum.Material.Neon, CanCollide = false })
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "ScreenGui"
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 80
+	gui.LightInfluence = 0
+	local t = Instance.new("TextLabel")
+	t.Name = "Label"
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = 1
+	t.Text = "BAG BUSTERS\nINCIDENT DB\n\n> READY_"
+	t.TextScaled = true
+	t.TextXAlignment = Enum.TextXAlignment.Left
+	t.Font = Enum.Font.Code
+	t.TextColor3 = Color3.fromRGB(90, 255, 120)
+	t.Parent = gui
+	gui.Parent = screen
+	light(screen, "SurfaceLight", { Face = Enum.NormalId.Front, Range = 7, Angle = 120, Brightness = 0.6, Color = Color3.fromRGB(90, 255, 120) })
+	local pp = prompt(screen, "DatabasePrompt", "Open database", "Incident database", Enum.KeyCode.E, 0, 8)
+	pp.Enabled = true
+	CollectionService:AddTag(m, "GM_Computer")
+	return m
+end
+
 local function refs(root)
 	local truck = root:FindFirstChild("Truck")
 	local window = root.Depot.QuarantineWindow
@@ -1663,11 +1782,36 @@ local function buildBackdrop(root)
 	CollectionService:AddTag(beacon, "GM_RedBlink")
 end
 
+-- The place's template SpawnLocation sits at the world origin, which is now in a front
+-- garden on the west side of the loop. Move every spawn plate under the crew's start
+-- spot in the depot and hide it (the server places the crew there anyway).
+local function hideSpawns()
+	local spot = Layout.PlayerStart.Position
+	for _, d in workspace:GetDescendants() do
+		if d:IsA("SpawnLocation") then
+			d.Anchored = true
+			d.Size = Vector3.new(6, 0.2, 6)
+			d.CFrame = CFrame.new(spot.X, 0.05, spot.Z)
+			d.Transparency = 1
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+			d.CastShadow = false
+			for _, c in d:GetChildren() do
+				if c:IsA("Decal") or c:IsA("Texture") then
+					c.Transparency = 1
+				end
+			end
+		end
+	end
+end
+
 function WorldBuilder.Build(day)
 	local old = workspace:FindFirstChild(WORLD_NAME)
 	if old then
 		old:Destroy()
 	end
+	hideSpawns()
 	setupLighting()
 	local root = Instance.new("Folder")
 	root.Name = WORLD_NAME
@@ -1678,6 +1822,8 @@ function WorldBuilder.Build(day)
 	buildBounds(root)
 	buildBackdrop(root)
 	buildHome(root)
+	computer(root:FindFirstChild("Depot") or root, "DepotComputer", Layout.DepotComputer, false)
+	computer(root:FindFirstChild("Home") or root, "HomeComputer", Layout.HomeComputer, true)
 	local truck = buildTruck(root)
 	buildSpareTruck(root, truck)
 	folder(root, "Runtime")
@@ -1689,6 +1835,7 @@ end
 function WorldBuilder.Ensure(day)
 	local root = workspace:FindFirstChild(WORLD_NAME)
 	if root and root:GetAttribute("BuildVersion") == BUILD_VERSION then
+		hideSpawns()
 		return refs(root)
 	end
 	return WorldBuilder.Build(day)

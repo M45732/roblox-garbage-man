@@ -22,7 +22,10 @@ $entries = @(
     @{ Parent = 'server'; Class = 'ModuleScript'; Name = 'Scanners';        File = 'server\Scanners.luau' },
     @{ Parent = 'server'; Class = 'ModuleScript'; Name = 'HouseScenes';     File = 'server\HouseScenes.luau' },
     @{ Parent = 'server'; Class = 'ModuleScript'; Name = 'HomeNight';       File = 'server\HomeNight.luau' },
-    @{ Parent = 'sps';    Class = 'LocalScript';  Name = 'GarbageManClient'; File = 'client\GarbageManClient.client.luau' }
+    @{ Parent = 'server'; Class = 'ModuleScript'; Name = 'Ambient';         File = 'server\Ambient.luau' },
+    @{ Parent = 'sps';    Class = 'LocalScript';  Name = 'GarbageManClient'; File = 'client\GarbageManClient.client.luau' },
+    @{ Parent = 'sps';    Class = 'LocalScript';  Name = 'GarbageManAmbient'; File = 'client\GarbageManAmbient.client.luau' },
+    @{ Parent = 'sps';    Class = 'LocalScript';  Name = 'GarbageManDatabase'; File = 'client\GarbageManDatabase.client.luau' }
 )
 
 $sb = New-Object System.Text.StringBuilder

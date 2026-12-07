@@ -189,6 +189,7 @@ function TourState:BuildSettlement()
 			Address = if stop.Kind then stop.Number .. ", " .. cfg.Street else stop.Number .. " " .. cfg.Street,
 			Label = entry.Label,
 			Anomaly = entry.Anomaly,
+			Variant = entry.Variant,
 			Decision = decision or "None",
 			Verdict = verdict,
 		}
