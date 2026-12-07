@@ -19,31 +19,38 @@ local function put(parentKey, class, name, source)
 end
 put("shared", "ModuleScript", "Layout", [==[
 --!strict
--- Layout: shared geometry for the depot, the Hollow Lane ring road and the truck route.
+-- Layout: shared geometry for the depot, the Hollow Lane loop road and the truck route.
 -- Every position is relative to Layout.Origin so the level stays clear of the
 -- template SpawnLocation at the world origin.
 --
--- Hollow Lane is a closed ring road around the Bag Busters depot. The truck leaves the
--- depot north through the gate, joins the ring and drives clockwise seen from above
--- (angle increasing: +X towards +Z). Its left side (local -X) faces the outer curb,
--- where 12 plots lie: 10 houses (stops 1..10, numbered clockwise), a playground and a
--- tower block. Inside the ring: the depot and, south of it, the growing garbage heap.
+-- Hollow Lane is a closed loop road around the Bag Busters depot: a square with rounded
+-- corners. The truck leaves the depot north through the gate, joins the loop and drives
+-- clockwise seen from above. Positions along the loop are given as an angle-like
+-- parameter u in degrees (0 = middle of the east side, 90 = north, 180 = west,
+-- 270 = south; the corners are at 45, 135, 225, 315), spread evenly along the road.
+-- The old ring helpers (RingPos, RingFrame, ...) keep their names and take u; their
+-- "radius" r means RingRadius + the offset outwards from the road centre line.
+-- Its left side (local -X) faces the outer curb, where 12 sites lie: 10 houses, the
+-- playground and the tower block, all of them stops. Inside: the depot and, south of
+-- it behind the tipping edge, the growing garbage heap.
 local Layout = {}
 
 Layout.Origin = Vector3.new(120, 0, 0)
 Layout.RingCenterXZ = Vector2.new(0, -12) -- level space, the centre of the depot yard
-Layout.RingRadius = 100 -- road centre line
-Layout.RoadHalf = 8 -- asphalt from RingRadius-8 to RingRadius+8
+Layout.SquareHalf = 96 -- road centre line: half the side of the rounded square
+Layout.CornerRadius = 30 -- of the road centre line at the corners
+Layout.RingRadius = 100 -- reference only: RingPos(u, RingRadius + d) is d studs outwards
+Layout.RoadHalf = 8 -- asphalt from the centre line -8 to +8
 Layout.WalkWidth = 6 -- sidewalks on both sides of the road
-Layout.TruckLane = 3 -- truck drives at RingRadius + 3 (outer lane)
-Layout.EntranceAngle = 90 -- degrees: the depot road meets the ring due north (+Z)
-Layout.CurbX = 11.2 -- radial offset of the curb line from the road centre (as before)
+Layout.TruckLane = 3 -- truck drives 3 studs outwards of the centre line
+Layout.EntranceAngle = 90 -- u: the depot road meets the loop in the middle of the north side
+Layout.CurbX = 11.2 -- offset of the curb line from the road centre
 Layout.SidewalkTop = 0.3
-Layout.HouseX = 48 -- house centre, radial offset from the road centre line
+Layout.HouseX = 58 -- house centre, offset from the road centre line (long front gardens)
 Layout.HouseSize = Vector3.new(14, 10, 14)
 Layout.PathX = 4 -- house-space X of the garden path (in line with the front door)
-Layout.BoundRadius = 182 -- invisible wall around everything
-Layout.OutboundStops = 5 -- kept for old callers (no meaning on the ring)
+Layout.BoundRadius = 190 -- invisible wall around everything (offset 90 outwards)
+Layout.OutboundStops = 5 -- kept for old callers (no meaning on the loop)
 
 function Layout.P(x: number, y: number, z: number): Vector3
 	return Layout.Origin + Vector3.new(x, y, z)
@@ -55,10 +62,35 @@ function Layout.Facing(x: number, z: number, dir: Vector3): CFrame
 	return CFrame.lookAt(p, p + dir)
 end
 
--- Ring helpers: angle in degrees, radius from the ring centre.
+-- The road centre line: a point (relative to the centre) and the outward normal at u.
+local SQ_L = Layout.SquareHalf - Layout.CornerRadius -- half of each straight
+local ARC = math.pi * Layout.CornerRadius / 2 -- one corner
+local QUAD = 2 * SQ_L + ARC -- a quarter of the loop (side middle to side middle)
+Layout.TrackLength = 4 * QUAD
+local function track(u: number): (Vector2, Vector2)
+	local k = math.floor(u / 90)
+	local s = (u - k * 90) / 90 * QUAD
+	local p, n
+	if s <= SQ_L then
+		p, n = Vector2.new(Layout.SquareHalf, s), Vector2.new(1, 0)
+	elseif s <= SQ_L + ARC then
+		local phi = (s - SQ_L) / Layout.CornerRadius
+		n = Vector2.new(math.cos(phi), math.sin(phi))
+		p = Vector2.new(SQ_L, SQ_L) + n * Layout.CornerRadius
+	else
+		p, n = Vector2.new(SQ_L - (s - SQ_L - ARC), Layout.SquareHalf), Vector2.new(0, 1)
+	end
+	for _ = 1, k % 4 do -- a quarter turn: (x, z) -> (-z, x)
+		p = Vector2.new(-p.Y, p.X)
+		n = Vector2.new(-n.Y, n.X)
+	end
+	return p, n
+end
+
+-- Loop helpers: u in degrees along the loop, r = RingRadius + offset from the centre line.
 function Layout.RingXZ(deg: number, r: number): Vector2
-	local a = math.rad(deg)
-	return Layout.RingCenterXZ + Vector2.new(math.cos(a) * r, math.sin(a) * r)
+	local p, n = track(deg)
+	return Layout.RingCenterXZ + p + n * (r - Layout.RingRadius)
 end
 function Layout.RingPos(deg: number, r: number, y: number?): Vector3
 	local v = Layout.RingXZ(deg, r)
@@ -66,35 +98,52 @@ function Layout.RingPos(deg: number, r: number, y: number?): Vector3
 end
 -- Driving direction (clockwise from above) at `deg`.
 function Layout.RingTangent(deg: number): Vector3
-	local a = math.rad(deg)
-	return Vector3.new(-math.sin(a), 0, math.cos(a))
+	local _, n = track(deg)
+	return Vector3.new(-n.Y, 0, n.X)
 end
 function Layout.RingOutward(deg: number): Vector3
-	local a = math.rad(deg)
-	return Vector3.new(math.cos(a), 0, math.sin(a))
+	local _, n = track(deg)
+	return Vector3.new(n.X, 0, n.Y)
 end
--- Truck-style frame on the ring: LookVector along the driving direction.
+-- Truck-style frame on the loop: LookVector along the driving direction.
 function Layout.RingFrame(deg: number, r: number): CFrame
 	local p = Layout.RingPos(deg, r)
 	return CFrame.lookAt(p, p + Layout.RingTangent(deg))
 end
 
--- 12 plots, roughly every 30 degrees, clockwise from just past the depot road. Slight
--- irregular steps so the street does not look like a clock face.
-Layout.PlotAngles = { 112, 141, 168, 199, 226, 256, 283, 311, 341, 370, 398, 426 }
--- Which plot each stop's house stands on; the free plots hold the playground and the
--- tower block (walk-in, bags on its landings).
-Layout.StopPlot = { 1, 2, 3, 5, 6, 7, 8, 10, 11, 12 }
-Layout.PlaygroundPlot = 4
-Layout.TowerPlot = 9
+-- The 12 sites along the outer curb, clockwise from just past the depot road; every
+-- one is a stop. Three per side, the playground and the tower block on corners, the
+-- north-east and south-west corners stay wooded.
+Layout.Sites = {
+	{ U = 114, Kind = "house" },
+	{ U = 135, Kind = "playground" },
+	{ U = 158, Kind = "house" },
+	{ U = 180, Kind = "house" },
+	{ U = 202, Kind = "house" },
+	{ U = 248, Kind = "house" },
+	{ U = 270, Kind = "house" },
+	{ U = 292, Kind = "house" },
+	{ U = 315, Kind = "tower" },
+	{ U = 338, Kind = "house" },
+	{ U = 360, Kind = "house" },
+	{ U = 382, Kind = "house" },
+}
+Layout.PlaygroundStop = 2
+Layout.TowerStop = 9
+Layout.PlaygroundPlot = Layout.PlaygroundStop -- old names
+Layout.TowerPlot = Layout.TowerStop
 -- Small differences in how far each house sits back from the street (studs).
-local SETBACK = { 0, 2.5, -1, 3, 0.5, -1.5, 2, 1, -0.5, 3.5 }
+local SETBACK = { 0, 0, 2.5, -1, 3, 0.5, -1.5, 2, 0, 1, -0.5, 3.5 }
 
 function Layout.StopAngle(i: number): number
-	return Layout.PlotAngles[Layout.StopPlot[i]]
+	return Layout.Sites[i].U
+end
+function Layout.StopKind(i: number): string
+	local site = Layout.Sites[i]
+	return if site then site.Kind else "house"
 end
 
--- Kept for old callers: every stop is on the house side now.
+-- Kept for old callers: every stop is on the house side.
 function Layout.IsOutbound(_i: number): boolean
 	return true
 end
@@ -107,8 +156,13 @@ end
 function Layout.TruckAtStop(i: number): CFrame
 	return Layout.RingFrame(Layout.StopAngle(i), Layout.RingRadius + Layout.TruckLane)
 end
-Layout.TruckAtBay = Layout.Facing(0, 0, Vector3.zAxis) -- rear to the unloading bay, ready to leave
-Layout.TruckHome = Layout.TruckAtBay -- after the route it backs into the bay the same way
+-- Parked in the depot, nose to the gate, ready for the next shift.
+Layout.TruckAtBay = Layout.Facing(0, 0, Vector3.zAxis)
+-- The tipping edge on the south fence: the truck stands nose north, its rear over the
+-- edge, to unload onto the heap behind it.
+Layout.TipZ = -60
+Layout.TruckAtTip = Layout.Facing(0, Layout.TipZ + 11.75, Vector3.zAxis)
+Layout.TruckHome = Layout.TruckAtTip -- where the route back ends
 
 -- Truck-space offsets (local -X = curb side). TruckExits[k] = where crew member k steps out.
 Layout.TruckExit = CFrame.new(-6.5, 3, -2)
@@ -121,7 +175,7 @@ function Layout.CurbDepth(i: number): number
 	return Layout.HouseX - Layout.CurbX + (SETBACK[i] or 0)
 end
 
--- House frame: ground centre of the house, LookVector towards the street (ring centre).
+-- Site frame: ground centre of the house (or plot), LookVector towards the street.
 -- In house space the front wall is at -Z and the door side (+X) points towards
 -- where the truck parks its rear, i.e. where the pickup stands.
 function Layout.HouseCF(i: number): CFrame
@@ -130,16 +184,22 @@ function Layout.HouseCF(i: number): CFrame
 	return CFrame.lookAt(p, p - Layout.RingOutward(deg))
 end
 
--- Frame of a free plot (playground, tower), same convention as a house frame.
-function Layout.PlotCF(plot: number, offset: number?): CFrame
-	local deg = Layout.PlotAngles[plot]
+-- Frame of a site with a custom offset from the road centre (playground, tower).
+function Layout.PlotCF(i: number, offset: number?): CFrame
+	local deg = Layout.StopAngle(i)
 	local p = Layout.RingPos(deg, Layout.RingRadius + (offset or Layout.HouseX))
 	return CFrame.lookAt(p, p - Layout.RingOutward(deg))
 end
 
--- Pickups stand on the sidewalk just behind the parked truck, facing the street.
+-- Where a stop's pickup stands: on the sidewalk just behind the parked truck, facing
+-- the street; at the playground in its litter bin just inside the gate.
 function Layout.FindBase(i: number): CFrame
 	local h = Layout.HouseCF(i)
+	if Layout.StopKind(i) == "playground" then
+		local g = Layout.PlotCF(i)
+		local p = (g * CFrame.new(4.5, 0.2, -12.5)).Position
+		return CFrame.lookAt(p, p + g.LookVector)
+	end
 	local p = (h * CFrame.new(10, Layout.SidewalkTop, -Layout.CurbDepth(i))).Position
 	return CFrame.lookAt(p, p + h.LookVector)
 end
@@ -150,26 +210,30 @@ end
 
 -- Garden lights along the path from the sidewalk to the front door of house i,
 -- alternating sides. Some are broken (dark); one flickers. { Pos (ground), Broken, Flicker }
+-- Only houses have them.
 function Layout.PathLights(i: number): { { Pos: Vector3, Broken: boolean, Flicker: boolean } }
+	if Layout.StopKind(i) ~= "house" then
+		return {}
+	end
 	local h = Layout.HouseCF(i)
 	local front = -Layout.HouseSize.Z / 2
 	local yard = Layout.CurbDepth(i) - 3 + front -- depth of the front garden
 	local lights = {}
-	for k, f in { 0.15, 0.38, 0.62, 0.85 } do
+	for k, f in { 0.12, 0.31, 0.5, 0.69, 0.88 } do
 		local side = if k % 2 == 1 then 1 else -1
 		table.insert(lights, {
 			Pos = (h * CFrame.new(Layout.PathX + side * 1.8, 0, front - yard * f)).Position,
 			Broken = (i + k) % 5 == 0,
-			Flicker = i == 4 and k == 3,
+			Flicker = i == 5 and k == 3,
 		})
 	end
 	return lights
 end
 
--- The tower block (plot Layout.TowerPlot): 3 storeys, a stairwell, one landing per floor.
-Layout.Tower = { W = 18, D = 14, FloorH = 9, Floors = 3, Setback = 40 }
+-- The tower block (stop Layout.TowerStop): 3 storeys, a stairwell, one landing per floor.
+Layout.Tower = { W = 18, D = 14, FloorH = 9, Floors = 3, Setback = 50 }
 function Layout.TowerCF(): CFrame
-	return Layout.PlotCF(Layout.TowerPlot, Layout.Tower.Setback + Layout.Tower.D / 2 - 6)
+	return Layout.PlotCF(Layout.TowerStop, Layout.Tower.Setback + Layout.Tower.D / 2 - 6)
 end
 -- Where a bag stands on landing `floor` (1..3), in front of a flat door.
 function Layout.TowerLanding(floor: number): CFrame
@@ -181,16 +245,22 @@ function Layout.TowerLanding(floor: number): CFrame
 	return CFrame.lookAt(p, p + t.LookVector)
 end
 
--- Extra pickups on foot, in house space of house i: "yard" = front lawn beside the
+-- Extra pickups on foot, in house space of site i: "yard" = front lawn beside the
 -- path, "alley" = behind the house in the dark, "tower1".."tower3" = a landing of the
--- tower block (house i is then only used for the report). Runner bags flee between Waypoints.
+-- tower block, "litter" = the second litter bin on the playground. Runner bags flee
+-- between Waypoints.
 function Layout.ExtraBase(i: number, spot: string): CFrame
 	local floor = string.match(spot, "^tower(%d)$")
 	if floor then
 		return Layout.TowerLanding(tonumber(floor) :: number)
 	end
+	if spot == "litter" then
+		local g = Layout.PlotCF(Layout.PlaygroundStop)
+		local p = (g * CFrame.new(-12, 0.2, 6)).Position
+		return CFrame.lookAt(p, p + g.LookVector)
+	end
 	local h = Layout.HouseCF(i)
-	local off = if spot == "alley" then CFrame.new(-1, 0.05, 12.5) else CFrame.new(-1.5, 0.05, -12)
+	local off = if spot == "alley" then CFrame.new(-1, 0.05, 12.5) else CFrame.new(-1.5, 0.05, -14)
 	local p = (h * off).Position
 	return CFrame.lookAt(p, p + h.LookVector)
 end
@@ -199,6 +269,9 @@ end
 function Layout.ExtraLamp(i: number, spot: string): Vector3
 	if string.match(spot, "^tower") then
 		return (Layout.TowerCF() * CFrame.new(0, 30, -10)).Position
+	end
+	if spot == "litter" then
+		return (Layout.PlotCF(Layout.PlaygroundStop) * CFrame.new(-3, 10, -13)).Position
 	end
 	return Layout.LampPos(i)
 end
@@ -216,11 +289,29 @@ function Layout.ExtraWaypoints(i: number, spot: string): { CFrame }
 	return points
 end
 
--- The garbage heap south of the depot, inside the ring (ground centre).
-Layout.HeapCenter = Layout.P(0, 0, -76)
+-- The garbage heap behind the tipping edge, south of the depot. It grows with every
+-- bag ever unloaded in this run: a dome of trash, newest bags on its surface.
+Layout.HeapCenter = Layout.P(0, 0, -76) -- the pit (board, flood light)
+Layout.HeapMaxRadius = 15
+-- Ground centre, radius and height of a heap of `count` bags.
+function Layout.HeapShape(count: number): (Vector3, number, number)
+	local r = math.clamp(2.2 * math.max(count, 0) ^ (1 / 3), 2.5, Layout.HeapMaxRadius)
+	local h = r * 0.7
+	return Layout.P(0, 0, Layout.TipZ - 2 - 0.85 * r), r, h
+end
+-- Where bag k (1-based) lies on a heap of `count` bags (spread over the dome).
+function Layout.HeapBagCF(k: number, count: number): CFrame
+	local c, r, h = Layout.HeapShape(count)
+	local a = k * 2.39996 -- golden angle: an even spread
+	local f = math.sqrt(((k * 0.618034) % 1) * 0.8 + 0.12)
+	local x, z = math.cos(a) * f * r, math.sin(a) * f * r
+	local y = h * math.sqrt(math.max(0, 1 - f * f)) + 0.3
+	return CFrame.new(c + Vector3.new(x, y, z)) * CFrame.Angles(a, k * 1.3, a * 0.5)
+end
 
 -- Home: the crew's house far outside the playable area (night at home, wake-up shot).
-Layout.Home = CFrame.new(Layout.P(-260, 0, -80))
+-- Lifted a little: its floors must not share a plane with the baseplate below (flicker).
+Layout.Home = CFrame.new(Layout.P(-260, 0.3, -80))
 -- Where the crew stands when they get home at night (bedroom, facing the door).
 Layout.HomeStarts = {
 	Layout.Home * CFrame.lookAt(Vector3.new(-3, 3, -3.5), Vector3.new(8, 3, -3.5)),
@@ -257,17 +348,17 @@ export type Leg = { CF: CFrame, Speed: number, Reverse: boolean? }
 local RING_SPEED = 20
 local LANE = Layout.RingRadius + Layout.TruckLane
 
--- Legs along the truck lane from angle a to angle b (b > a), every few degrees; the
+-- Legs along the truck lane from u = a to u = b (b > a), every few degrees; the
 -- driver runs consecutive forward legs as one smooth curve.
 local function ringLegs(legs: { Leg }, a: number, b: number, speed: number)
-	local steps = math.max(1, math.ceil((b - a) / 4))
+	local steps = math.max(1, math.ceil((b - a) / 3))
 	for s = 1, steps do
 		table.insert(legs, { CF = Layout.RingFrame(a + (b - a) * s / steps, LANE), Speed = speed })
 	end
 end
 
--- Smooth joins between the depot road (x = 0) and the ring lane: a cubic Bezier curve
--- from p0 (heading d0) to p1 (heading d1), as legs facing along the curve.
+-- Smooth joins: a cubic Bezier curve from p0 (heading d0) to p1 (heading d1), as legs
+-- facing along the curve.
 local function bezierLegs(legs: { Leg }, p0: Vector3, d0: Vector3, p1: Vector3, d1: Vector3, n: number, speed: number)
 	local l = (p1 - p0).Magnitude * 0.45
 	local c0, c1 = p0 + d0 * l, p1 - d1 * l
@@ -283,11 +374,12 @@ local function bezierLegs(legs: { Leg }, p0: Vector3, d0: Vector3, p1: Vector3, 
 	end
 end
 
-local JOIN_OUT = Layout.EntranceAngle + 14 -- where the truck merges onto the ring
-local JOIN_IN = Layout.EntranceAngle - 14 + 360 -- where it leaves the ring for the depot
+local JOIN_OUT = Layout.EntranceAngle + 14 -- where the truck merges onto the loop
+local JOIN_IN = Layout.EntranceAngle - 14 + 360 -- where it leaves the loop for the depot
 local ROAD_TURN_Z = 58 -- the depot road starts to bend here
 
--- Depot (bay) -> through the gate -> a right-hand bend onto the ring.
+-- Depot (parking spot or tipping edge, both on x = 0 facing north) -> through the gate
+-- -> a right-hand bend onto the loop.
 local function leaveDepot(legs: { Leg })
 	table.insert(legs, { CF = Layout.Facing(0, 30, Vector3.zAxis), Speed = 12 })
 	table.insert(legs, { CF = Layout.Facing(0, ROAD_TURN_Z, Vector3.zAxis), Speed = 16 })
@@ -296,34 +388,32 @@ local function leaveDepot(legs: { Leg })
 	return JOIN_OUT
 end
 
--- Ring -> right-hand bend into the depot road -> through the gate, then a three-point
--- turn in the yard so the truck backs into the bay (rear to the unloading wall).
+-- Loop -> right-hand bend into the depot road -> through the gate, swing west and make
+-- one wide U-turn so the truck faces north on the centre line, then back straight up
+-- to the tipping edge (a single short reverse, with the beeper).
+local UTURN_C, UTURN_R = Vector2.new(-13, -32), 13
 local function enterDepot(legs: { Leg })
 	local join = Layout.RingFrame(JOIN_IN, LANE)
 	bezierLegs(legs, join.Position, join.LookVector, Layout.P(0, 0, ROAD_TURN_Z), -Vector3.zAxis, 8, 11)
-	table.insert(legs, { CF = Layout.Facing(0, 24, -Vector3.zAxis), Speed = 12 })
-	-- Forward: quarter circle round (12, 24) to (12, 12), now facing +X (east).
-	for s = 1, 4 do
-		local phi = math.rad(180 + 90 * s / 4)
-		local prevPhi = math.rad(180 + 90 * (s - 1) / 4)
-		local here = Layout.P(12 + 12 * math.cos(phi), 0, 24 + 12 * math.sin(phi))
-		local before = Layout.P(12 + 12 * math.cos(prevPhi), 0, 24 + 12 * math.sin(prevPhi))
-		local dir = if s == 4 then Vector3.xAxis else (here - before).Unit
-		table.insert(legs, { CF = CFrame.lookAt(here, here + dir), Speed = 6 })
+	table.insert(legs, { CF = Layout.Facing(0, 24, -Vector3.zAxis), Speed = 10 })
+	table.insert(legs, { CF = Layout.Facing(0, 8, -Vector3.zAxis), Speed = 9 })
+	local uStart = Layout.P(UTURN_C.X - UTURN_R, 0, UTURN_C.Y)
+	bezierLegs(legs, Layout.P(0, 0, 8), -Vector3.zAxis, uStart, -Vector3.zAxis, 8, 8)
+	for s = 1, 8 do
+		local phi = math.rad(180 + 180 * s / 8)
+		local pos = Layout.P(UTURN_C.X + UTURN_R * math.cos(phi), 0, UTURN_C.Y + UTURN_R * math.sin(phi))
+		local dir = Vector3.new(-math.sin(phi), 0, math.cos(phi))
+		table.insert(legs, { CF = CFrame.lookAt(pos, pos + dir), Speed = 6 })
 	end
-	-- Reverse round (12, 0): the nose swings north, the rear ends at the bay.
-	for s = 1, 3 do
-		local phi = math.rad(90 + 90 * s / 4)
-		local prevPhi = math.rad(90 + 90 * (s - 1) / 4)
-		local here = Layout.P(12 + 12 * math.cos(phi), 0, 12 * math.sin(phi))
-		local before = Layout.P(12 + 12 * math.cos(prevPhi), 0, 12 * math.sin(prevPhi))
-		-- Moving backwards: the truck faces away from the direction of travel.
-		table.insert(legs, { CF = CFrame.lookAt(here, here + (before - here).Unit), Speed = 4, Reverse = true })
-	end
-	table.insert(legs, { CF = Layout.TruckAtBay, Speed = 4, Reverse = true })
+	table.insert(legs, { CF = Layout.TruckAtTip, Speed = 4, Reverse = true })
 end
 
--- The angle (unwrapped, >= the start) the truck has reached at stop i.
+-- After unloading: roll forward from the tipping edge to the parking spot.
+function Layout.ParkLegs(): { Leg }
+	return { { CF = Layout.TruckAtBay, Speed = 7 } }
+end
+
+-- The u (unwrapped, >= the start) the truck has reached at stop i.
 local function stopAngle(i: number): number
 	local a = Layout.StopAngle(i)
 	while a < JOIN_OUT do
@@ -352,7 +442,7 @@ function Layout.RouteTo(fromStop: number, target: number | string, reverseIn: bo
 	local stopCF = Layout.TruckAtStop(stop)
 	if reverseIn then
 		-- Pull 6 studs past the stop, then back in with the beeper.
-		ringLegs(legs, at, goal + math.deg(6 / LANE), RING_SPEED)
+		ringLegs(legs, at, goal + 6 / Layout.TrackLength * 360, RING_SPEED)
 		table.insert(legs, { CF = stopCF, Speed = 4, Reverse = true })
 	else
 		ringLegs(legs, at, goal, RING_SPEED)
@@ -373,15 +463,17 @@ return Layout
 ]==])
 put("shared", "ModuleScript", "DayConfig", [==[
 -- DayConfig: what happens on each day of a run. The server reads nothing else.
--- Both days use the same street and houses (built once). Stops 1-5 are the east side
--- on the way out (odd numbers), stops 6-10 the west side on the way back (even
--- numbers), see Layout. Per day only the pickups and the window scenes change.
+-- Both days use the same street (built once): 12 stops clockwise round the loop, see
+-- Layout.Sites. Stop 2 is the playground (its litter bin), stop 9 the tower block (its
+-- bin at the curb, more bags on the landings as extras); the rest are houses. Per day
+-- only the pickups and the window scenes change.
 -- Coach = optional tip shown when the crew arrives at that stop (the tutorial on day 1).
 -- Stuck = the bin lid is jammed (long hold, knocking inside); Fragile = the bag tears
 -- if its carrier jumps (walk slowly).
--- Extras = optional pickups on foot while the truck is parked at stop `At` (any house:
--- Spot "yard" or "alley"). Extra money, extra risk: the longer you are out, the more
--- the fear meter climbs.
+-- Extras = optional pickups on foot while the truck is parked at stop `At` (House = the
+-- stop whose site it belongs to; Spot "yard" or "alley" at a house, "tower1".."tower3"
+-- on the tower landings, "litter" in the playground's second litter bin). Extra money,
+-- extra risk: the longer you are out, the more the fear meter climbs.
 -- Scene = what the house's front window shows (HouseScenes). Anomalous scenes hint
 -- at the kind of anomaly in front of that house; boarded/dark windows are just houses.
 local DayConfig = {}
@@ -398,22 +490,24 @@ DayConfig.Days = {
 		-- Corrupt = the house number shown when the previous stop's anomaly went into the press.
 		Stops = {
 			{ Find = "normal_bag", Container = "curb", Number = "3", Corrupt = "13", Scene = "lit_sofa", Coach = "Lift the bag (E) and carry it to the truck's rear. Ordinary trash goes into the compactor (E)." },
+			{ Kind = "playground", Find = "normal_bag", Container = "bin", Number = "Playground", Coach = "The playground's litter bin is just inside the gate. The playground is a stop too." },
 			{ Find = "shadow_bag", Container = "curb", Number = "5", Corrupt = "13", Scene = "pacer", Coach = "Look at the window of No. 5 and at the bag's shadow before you decide. Wrong things go into a quarantine locker (F) on either side of the truck." },
-			{ Find = "normal_bag", Container = "bin", Number = "7", Corrupt = "13", Scene = "dark", Coach = "From here on you are on your own. Compacting something wrong costs more than a false alarm. Bags at other houses can be carried to the truck on foot; the truck skips houses you already cleared." },
+			{ Find = "normal_bag", Container = "bin", Number = "7", Corrupt = "13", Scene = "dark", Coach = "From here on you are on your own. Compacting something wrong costs more than a false alarm. Bags at other stops can be carried to the truck on foot; the truck skips stops you already cleared." },
 			{ Find = "beeping_bag", Container = "bin", Number = "9", Corrupt = "13", Scene = "blink" },
 			{ Find = "doubled_bag", Container = "bin", Number = "11", Corrupt = "13", Scene = "twins" },
 			{ Find = "normal_bag", Container = "curb", Number = "12", Corrupt = "13", Scene = "tv_night" },
 			{ Find = "normal_bag", Container = "bin", Number = "10", Corrupt = "13", Scene = "boarded" },
+			{ Kind = "tower", Find = "normal_bag", Container = "bin", Number = "Hollow Towers", Coach = "Hollow Towers: the bin at the curb, and more bags on the landings inside." },
 			{ Find = "cold_bag", Container = "curb", Number = "8", Corrupt = "13", Scene = "stare" },
 			{ Find = "normal_bag", Container = "curb", Number = "6", Corrupt = "13", Scene = "lit_kitchen" },
 			{ Find = "radio_bag", Container = "bin", Number = "4", Corrupt = "13", Scene = "static_tv" },
 		},
 		Extras = {
-			{ At = 2, House = 2, Spot = "yard", Find = "normal_bag" },
-			{ At = 6, House = 6, Spot = "alley", Find = "runner_bag" },
-			-- Hollow Towers (the tower block between stops 7 and 8): bags on the landings.
-			{ At = 7, House = 7, Spot = "tower1", Find = "normal_bag" },
-			{ At = 7, House = 7, Spot = "tower3", Find = "normal_bag" },
+			{ At = 3, House = 3, Spot = "yard", Find = "normal_bag" },
+			{ At = 8, House = 8, Spot = "alley", Find = "runner_bag" },
+			-- Hollow Towers: bags on the landings.
+			{ At = 9, House = 9, Spot = "tower1", Find = "normal_bag" },
+			{ At = 9, House = 9, Spot = "tower3", Find = "normal_bag" },
 		},
 		Pay = { Base = 60, Correct = 8, FalseAlarm = -6, CompactedAnomaly = -15 },
 	},
@@ -426,28 +520,39 @@ DayConfig.Days = {
 		ShopOpen = true,
 		Stops = {
 			{ Find = "heavy_bag", Container = "curb", Number = "3", Corrupt = "13", Scene = "twins_far", Coach = "Scanners: pick one with 1-4, then click next to the bag. Each reads one kind of wrong, one charge per night for the whole crew." },
+			{ Kind = "playground", Find = "doubled_bag", Container = "bin", Number = "Playground" },
 			{ Find = "glowing_bag", Container = "curb", Number = "5", Corrupt = "13", Scene = "green" },
 			{ Find = "squeaky_bag", Container = "bin", Number = "7", Corrupt = "13", Scene = "blinds_lit" },
 			{ Find = "cold_bag", Container = "curb", Number = "9", Corrupt = "13", Scene = "frost_light" },
 			{ Find = "radio_bag", Container = "bin", Number = "11", Corrupt = "13", Scene = "static_tv" },
 			{ Find = "normal_bag", Container = "curb", Number = "12", Corrupt = "13", Scene = "boarded" },
 			{ Find = "shadow_bag", Container = "curb", Number = "10", Corrupt = "13", Scene = "stare" },
+			{ Kind = "tower", Find = "normal_bag", Container = "bin", Number = "Hollow Towers" },
 			{ Find = "normal_bag", Container = "bin", Number = "8", Corrupt = "13", Scene = "tv_night", Stuck = true },
 			{ Find = "beeping_bag", Container = "bin", Number = "6", Corrupt = "13", Scene = "blink_subtle" },
 			{ Find = "normal_bag", Container = "curb", Number = "4", Corrupt = "13", Scene = "lit_kitchen", Fragile = true },
 		},
 		Extras = {
-			{ At = 3, House = 3, Spot = "alley", Find = "radio_bag", Container = "bin", Stuck = true },
-			{ At = 5, House = 5, Spot = "yard", Find = "normal_bag", Fragile = true },
-			{ At = 8, House = 8, Spot = "alley", Find = "runner_bag" },
-			{ At = 7, House = 7, Spot = "tower2", Find = "normal_bag" },
-			{ At = 7, House = 7, Spot = "tower3", Find = "glowing_bag" },
+			{ At = 4, House = 4, Spot = "alley", Find = "radio_bag", Container = "bin", Stuck = true },
+			{ At = 6, House = 6, Spot = "yard", Find = "normal_bag", Fragile = true },
+			{ At = 10, House = 10, Spot = "alley", Find = "runner_bag" },
+			{ At = 2, House = 2, Spot = "litter", Find = "normal_bag" },
+			{ At = 9, House = 9, Spot = "tower2", Find = "normal_bag" },
+			{ At = 9, House = 9, Spot = "tower3", Find = "glowing_bag" },
 		},
 		Pay = { Base = 70, Correct = 10, FalseAlarm = -8, CompactedAnomaly = -20 },
 	},
 }
 
 DayConfig.Count = #DayConfig.Days
+
+-- "3 Hollow Lane" for a house, "Playground, Hollow Lane" for the special stops.
+function DayConfig.Address(stop, street: string): string
+	if not stop then
+		return "?"
+	end
+	return if stop.Kind then stop.Number .. ", " .. street else stop.Number .. " " .. street
+end
 
 return DayConfig
 ]==])
@@ -692,6 +797,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
+local CollectionService = game:GetService("CollectionService")
+local Debris = game:GetService("Debris")
 
 local GM = ReplicatedStorage:WaitForChild("GarbageMan")
 local Shared = GM:WaitForChild("Shared")
@@ -700,6 +808,7 @@ local DayConfig = require(Shared:WaitForChild("DayConfig"))
 local FindCatalog = require(Shared:WaitForChild("FindCatalog"))
 local ScannerCatalog = require(Shared:WaitForChild("ScannerCatalog"))
 local HomeCatalog = require(Shared:WaitForChild("HomeCatalog"))
+local Sounds = require(Shared:WaitForChild("Sounds"))
 local Remotes = GM:WaitForChild("Remotes")
 local StateEvent = Remotes:WaitForChild("State") :: RemoteEvent
 local FxEvent = Remotes:WaitForChild("Fx") :: RemoteEvent
@@ -739,7 +848,7 @@ local BATTERY_DRAIN = 0.3 -- percent per second while on
 local RUNNER_TRIGGER = 13 -- flees when someone comes this close (unless lit)
 local RUNNER_MAX_ESCAPES = 4
 local TORCH_CONE = math.cos(math.rad(32))
-local TORCH_RANGE = 40
+local TORCH_RANGE = 60
 local IS_STUDIO = RunService:IsStudio()
 
 local currentDay = 1
@@ -822,25 +931,51 @@ local function addToLoad(entry)
 	end
 end
 
--- Show the heap's piles up to the current stage and write the tally board.
+-- Draw the heap for the run's bag count: a dome of trash (Layout.HeapShape) with the
+-- newest bags on its surface, and write the tally boards.
+local HEAP_VISIBLE_BAGS = 70
 local function showHeap()
 	local f = world.Folder:FindFirstChild("Heap")
 	if not f then
 		return
 	end
-	for _, d in f:GetDescendants() do
-		local st = d:IsA("BasePart") and d:GetAttribute("HeapStage")
-		if st then
-			local on = st <= heap.Stage
-			d.Transparency = if on then (d:GetAttribute("ShowT") or 0) else 1
-			d.CanCollide = on
+	local n = heap.Bags
+	local core = f:FindFirstChild("HeapCore") :: BasePart?
+	if core then
+		if n > 0 then
+			local c, r, h = Layout.HeapShape(n)
+			core.Size = Vector3.new(2 * r, 2 * h, 2 * r)
+			core.CFrame = CFrame.new(c)
+			core.Transparency = 0
+			core.CanCollide = true
+		else
+			core.Transparency = 1
+			core.CanCollide = false
 		end
 	end
-	local board = f:FindFirstChild("HeapBoard")
-	local label = board and board:FindFirstChild("Label", true)
-	if label and label:IsA("TextLabel") then
-		label.Text = string.format("HEAP: %d BAG%s", heap.Bags, if heap.Bags == 1 then "" else "S")
+	local bags = f:FindFirstChild("Bags")
+	if bags then
+		bags:ClearAllChildren()
+		for k = math.max(1, n - HEAP_VISIBLE_BAGS + 1), n do
+			WorldBuilder.HeapBag(bags, k, Layout.HeapBagCF(k, n))
+		end
 	end
+	for _, board in f:GetChildren() do
+		local label = board.Name == "HeapBoard" and board:FindFirstChild("Label", true)
+		if label and label:IsA("TextLabel") then
+			label.Text = string.format("HEAP: %d BAG%s", n, if n == 1 then "" else "S")
+		end
+	end
+end
+
+-- The truck stands at the tipping edge (only there can it be unloaded).
+local function truckAtTip(): boolean
+	return (world.Truck:GetPivot().Position - Layout.TruckAtTip.Position).Magnitude < 2
+end
+-- Where the truck spends the night / starts the day: at the tipping edge while it is
+-- still loaded (unload before the shift), otherwise in its parking spot.
+local function truckRestCF(): CFrame
+	return if load.Bags > 0 then Layout.TruckAtTip else Layout.TruckAtBay
 end
 HomeNight.Setup(world.Home)
 HomeNight.Reset(true)
@@ -854,6 +989,7 @@ end
 
 local NIGHT_SECONDS = 8 -- the "THAT NIGHT…" sequence between clock-out and the report
 local BREAKOUT_SECONDS = 3.5 -- extra time when something broke out of the compactor
+local UNLOAD_SECONDS = 3.4 -- tailgate up and the load out (client animation), then the heap grows
 
 -- Where yesterday's escaped anomalies stand and watch the route (no chasing: they
 -- vanish when you get close). Base frames on the ground, LookVector = where they face.
@@ -862,7 +998,7 @@ local function escapeSpot(deg: number): CFrame
 	local p = Layout.RingPos(deg, Layout.RingRadius - Layout.RoadHalf - Layout.WalkWidth - 4)
 	return CFrame.lookAt(p, p + Layout.RingOutward(deg))
 end
-local ESCAPE_SPOTS = { escapeSpot(150), escapeSpot(250), escapeSpot(330) }
+local ESCAPE_SPOTS = { escapeSpot(150), escapeSpot(225), escapeSpot(330) }
 
 -- Totals over every day of this run (a replayed day counts once, with its latest result).
 local function runSummary()
@@ -952,7 +1088,7 @@ local function snapshot()
 		Phase = state.Phase,
 		StopIndex = state.StopIndex,
 		StopCount = state:StopCount(),
-		Address = if stop then stop.Number .. " " .. dayCfg.Street else nil,
+		Address = if stop then DayConfig.Address(stop, dayCfg.Street) else nil,
 		Coach = if stop and state.Phase == "AtStop" then stop.Coach else nil,
 		Target = state.Target,
 		PickedUp = state.PickedUp[state.StopIndex] == true,
@@ -1011,14 +1147,39 @@ local function fx(kind: string, data: { [string]: any }?)
 	FxEvent:FireAllClients(payload)
 end
 
+-- Depot gate: shut before and after the shift, open while the truck is out on the route
+-- (from "Start route" until it is back at the bay).
+local function setGate(open: boolean)
+	for _, g in CollectionService:GetTagged("GM_DepotGate") do
+		if g:IsA("BasePart") and g:IsDescendantOf(workspace) and g:GetAttribute("Open") ~= open then
+			g:SetAttribute("Open", open)
+			local cf = g:GetAttribute(if open then "OpenCF" else "ClosedCF")
+			if cf then
+				TweenService:Create(g, TweenInfo.new(2.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { CFrame = cf }):Play()
+			end
+			if g.Name == "DepotGate" then
+				local snd = Instance.new("Sound")
+				snd.SoundId = Sounds.Lock
+				snd.Volume = 0.8
+				snd.PlaybackSpeed = 0.6
+				snd.RollOffMaxDistance = 90
+				snd.Parent = g
+				snd:Play()
+				Debris:AddItem(snd, 4)
+			end
+		end
+	end
+end
+
 local function refreshPrompts()
 	local phase, i = state.Phase, state.StopIndex
+	setGate(phase == "Driving" or phase == "AtStop")
 	local count = state:StopCount()
 	local decided = state.Decisions[i] ~= nil
 	local holding = next(carrying) ~= nil
 	world.CabPrompt.Enabled = not busy and not holding and not anyDown() and ((phase == "Depot" and repairDue <= 0) or (phase == "AtStop" and decided))
 	repairPrompt.Enabled = phase == "Depot" and repairDue > 0
-	unloadPrompt.Enabled = not busy and not holding and (phase == "Return" or phase == "Depot") and load.Bags > 0
+	unloadPrompt.Enabled = not busy and not holding and (phase == "Return" or phase == "Depot") and load.Bags > 0 and truckAtTip()
 	unloadPrompt.ObjectText = string.format("%d bag%s onto the heap", load.Bags, if load.Bags == 1 then "" else "s")
 	repairPrompt.ObjectText = string.format("Torn open overnight — $%d", repairDue)
 	world.CabPrompt.ActionText = if phase == "Depot" then "Start route" elseif i >= count then "Return to depot" else "Drive to next stop"
@@ -1296,7 +1457,7 @@ end
 local function spawnBreakout()
 	local f = Instance.new("Folder")
 	f.Name = "Breakout"
-	local bay = Layout.TruckAtBay
+	local bay = world.Truck:GetPivot()
 	local function bp(name, size, cf, color, props)
 		local p = Instance.new("Part")
 		p.Name = name
@@ -1568,6 +1729,7 @@ local function settleExtras(result)
 				Extra = true,
 				Address = if string.match(ex.Cfg.Spot, "^tower")
 					then "Hollow Towers, floor " .. string.sub(ex.Cfg.Spot, 6)
+					elseif ex.Cfg.Spot == "litter" then "Playground, second litter bin"
 					else ex.Number .. " " .. dayCfg.Street .. (if ex.Cfg.Spot == "alley" then " (back)" else " (yard)"),
 				Label = entry.Label,
 				Anomaly = entry.Anomaly,
@@ -1779,12 +1941,13 @@ local function finishDay(result, wakeHome: boolean)
 	state.Phase = "Night" -- TourState knows Complete; the server holds it back for the night
 	result.RepairTomorrow = if DayConfig.Days[state.Day + 1] then repairCost(escaped) else 0
 	DepotPresenter.ShowQuarantine(secured, true)
-	-- Overnight the truck is turned round at the bay (it came in nose-first); whatever
-	-- broke out leaves the compactor torn open. Done just after the screen goes dark.
+	-- Overnight the truck stays at the tipping edge if it is still loaded, otherwise in
+	-- its parking spot; whatever broke out leaves the compactor torn open. Done just
+	-- after the screen goes dark.
 	local nightRun = runId
 	task.delay(1, function()
 		if runId == nightRun then
-			truck:PivotTo(Layout.TruckAtBay)
+			truck:PivotTo(truckRestCF())
 			if #escaped > 0 then
 				spawnBreakout()
 			end
@@ -1947,6 +2110,9 @@ function Actions.Unload(player: Player)
 	if busy or not state or (state.Phase ~= "Return" and state.Phase ~= "Depot") then
 		return rejected("Unload", "phase")
 	end
+	if not truckAtTip() then
+		return rejected("Unload", "not at the tipping edge")
+	end
 	if not near(player, world.Hopper, 13) then
 		return rejected("Unload", "too far from the compactor")
 	end
@@ -1955,6 +2121,7 @@ function Actions.Unload(player: Player)
 		return rejected("Unload", "empty")
 	end
 	local n, kinds = load.Bags, load.Kinds
+	local before = heap.Bags
 	heap.Bags += n
 	heap.Stage = math.min(WorldBuilder.HeapStages, heap.Stage + 1)
 	unloadedToday.Bags += n
@@ -1963,34 +2130,144 @@ function Actions.Unload(player: Player)
 	end
 	load.Bags = 0
 	load.Kinds = {}
-	showHeap()
-	fx("Unload", { Part = world.Hopper, Bags = n, Kinds = kinds, Stuck = load.Stuck, Heap = heap.Bags, By = player.DisplayName })
+	-- Where the new bags land (the client throws them there); at most 16 fly visibly.
+	local targets = {}
+	for k = before + 1, heap.Bags do
+		table.insert(targets, Layout.HeapBagCF(k, heap.Bags))
+	end
+	while #targets > 16 do
+		table.remove(targets, 1)
+	end
+	busy = true
 	refreshPrompts()
+	fx("Unload", { Part = world.Hopper, Bags = n, Kinds = kinds, Stuck = load.Stuck, Heap = heap.Bags, By = player.DisplayName, Targets = targets })
 	broadcast()
+	-- The tailgate lifts, the load slides out (client animation), the heap grows, the
+	-- tailgate shuts and the truck rolls forward into its parking spot.
+	local myRun = runId
+	task.delay(UNLOAD_SECONDS, function()
+		if runId ~= myRun then
+			return
+		end
+		showHeap()
+		task.wait(1.6)
+		if runId ~= myRun then
+			return
+		end
+		truck:SetEngine(true)
+		fx("Engine", { On = true, Part = world.CabDoor })
+		truck:Drive(Layout.ParkLegs(), nil, function()
+			return runId ~= myRun
+		end)
+		truck:SetEngine(false)
+		fx("Engine", { On = false, Part = world.CabDoor })
+		if runId == myRun then
+			busy = false
+			refreshPrompts()
+			broadcast()
+		end
+	end)
 	return true
 end
 
 ---------------------------------------------------------------- torch
--- A torch light on every crew member's head, switched by the server so the partner sees
--- it too. The battery (GM_Battery) drains while it is on and refills every morning.
+-- A real flashlight in every crew member's right hand (switched by the server so the
+-- partner sees it too). The clients raise the arm while it is on and aim it along the
+-- view. The battery (GM_Battery) drains while it is on and refills every morning.
+local TORCH_BRIGHTNESS = 6
 local function torchLight(player: Player): SpotLight?
-	local head = player.Character and player.Character:FindFirstChild("Head")
-	if not head then
+	local char = player.Character
+	local hand = char and (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")) :: BasePart?
+	if not hand then
 		return nil
 	end
-	local l = head:FindFirstChild("Torch") :: SpotLight?
-	if not l then
-		l = Instance.new("SpotLight")
+	local model = char:FindFirstChild("Flashlight")
+	if not model then
+		model = Instance.new("Model")
+		model.Name = "Flashlight"
+		-- The beam leaves the hand along its -Y axis (the arm's pointing direction).
+		local grip = if hand.Name == "RightHand" then CFrame.new(0, -0.35, 0) else CFrame.new(0, -1.05, 0)
+		-- The light and the visible torch hang on an invisible emitter jointed to the root
+		-- at the right shoulder (TorchAim). While the torch is on, the clients tilt that joint
+		-- along the view and the torch parts ride on the emitter, so nothing swings with the
+		-- walk animation. While it is off, the torch parts hang in the right hand.
+		local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local emit = Instance.new("Part")
+		emit.Name = "Emitter"
+		emit.Size = Vector3.new(0.1, 0.1, 0.1)
+		emit.Transparency = 1
+		emit.CanCollide, emit.CanQuery, emit.CanTouch, emit.Massless = false, false, false, true
+		local shoulder = CFrame.new(0.65, 0.65, -0.3)
+		local tipFromShoulder = CFrame.new(-0.3, -0.1, 2.9) -- C1: the tip sits 2.9 studs ahead
+		if root then
+			emit.CFrame = root.CFrame * shoulder * tipFromShoulder:Inverse()
+			local m = Instance.new("Motor6D")
+			m.Name = "TorchAim"
+			m.Part0 = root
+			m.Part1 = emit
+			m.C0 = shoulder
+			m.C1 = tipFromShoulder
+			m.Parent = emit
+		else
+			emit.CFrame = hand.CFrame * grip * CFrame.new(0, -1.3, 0) * CFrame.Angles(math.rad(-90), 0, 0)
+		end
+		emit.Parent = model
+		-- `along` = distance behind the tip (emitter) when the torch is aimed.
+		local function piece(name, size, offset: CFrame, along: number, color, material)
+			local p = Instance.new("Part")
+			p.Name = name
+			p.Shape = Enum.PartType.Cylinder
+			p.Size = size
+			p.Color = color
+			p.Material = material
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			p.Massless = true
+			p.CastShadow = false
+			-- A cylinder's axis is its X; in the hand it runs along the hand's -Y, on the
+			-- emitter along its -Z (the beam).
+			local handC0 = grip * offset * CFrame.Angles(0, 0, math.rad(90))
+			local aimC0 = CFrame.new(0, 0, along) * CFrame.Angles(0, math.rad(90), 0)
+			p:SetAttribute("HandC0", handC0)
+			p:SetAttribute("AimC0", aimC0)
+			p.CFrame = hand.CFrame * handC0
+			local w = Instance.new("Weld")
+			w.Name = "TorchWeld"
+			w.Part0 = hand
+			w.Part1 = p
+			w.C0 = handC0
+			w.Parent = p
+			p.Parent = model
+			return p
+		end
+		piece("Body", Vector3.new(1.3, 0.32, 0.32), CFrame.new(0, -0.35, 0), 0.95, Color3.fromRGB(32, 32, 34), Enum.Material.Metal)
+		piece("Grip", Vector3.new(0.5, 0.36, 0.36), CFrame.new(0, -0.15, 0), 1.35, Color3.fromRGB(150, 30, 30), Enum.Material.Plastic)
+		local lens = piece("Lens", Vector3.new(0.3, 0.46, 0.46), CFrame.new(0, -1.1, 0), 0.15, Color3.fromRGB(70, 70, 72), Enum.Material.Metal)
+		local l = Instance.new("SpotLight")
 		l.Name = "Torch"
 		l.Face = Enum.NormalId.Front
 		l.Range = TORCH_RANGE
-		l.Angle = 55
-		l.Brightness = 2.4
+		l.Angle = 72
+		l.Brightness = TORCH_BRIGHTNESS
 		l.Color = Color3.fromRGB(255, 244, 220)
 		l.Shadows = true
-		l.Parent = head
+		l.Enabled = false
+		l.Parent = emit
+		-- A little spill so the ground right in front of you is not pitch black.
+		local fill = Instance.new("PointLight")
+		fill.Name = "TorchFill"
+		fill.Range = 12
+		fill.Brightness = 0.8
+		fill.Color = Color3.fromRGB(255, 236, 205)
+		fill.Shadows = false
+		fill.Enabled = false
+		fill.Parent = emit
+		lens:SetAttribute("OffColor", lens.Color)
+		model.Parent = char
 	end
-	return l
+	local emit = model:FindFirstChild("Emitter")
+	return emit and emit:FindFirstChild("Torch") :: SpotLight?
 end
 
 local function setTorch(player: Player, on: boolean)
@@ -2001,6 +2278,28 @@ local function setTorch(player: Player, on: boolean)
 	local l = torchLight(player)
 	if l then
 		l.Enabled = on
+		-- Torch parts: on the steady emitter while lit, in the hand while off.
+		local model = l.Parent and l.Parent.Parent
+		local char = player.Character
+		local hand = char and (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm"))
+		if model and hand then
+			for _, pc in model:GetChildren() do
+				local w = pc:FindFirstChild("TorchWeld") :: Weld?
+				if w then
+					w.Part0 = if on then l.Parent :: BasePart else hand :: BasePart
+					w.C0 = pc:GetAttribute(if on then "AimC0" else "HandC0")
+				end
+			end
+		end
+		local fill = l.Parent and l.Parent:FindFirstChild("TorchFill") :: Light?
+		if fill then
+			fill.Enabled = on
+		end
+		local lens = l.Parent and l.Parent.Parent and l.Parent.Parent:FindFirstChild("Lens") :: BasePart?
+		if lens then
+			lens.Color = if on then Color3.fromRGB(255, 246, 225) else lens:GetAttribute("OffColor") or lens.Color
+			lens.Material = if on then Enum.Material.Neon else Enum.Material.Metal
+		end
 	end
 	player:SetAttribute("GM_Torch", on)
 end
@@ -2400,7 +2699,7 @@ local function newRun()
 		DepotPresenter.ShowQuarantine(nightReveal[currentDay - 1], true)
 	end
 	HouseScenes.ApplyDay(world.Street, dayCfg)
-	truck:PivotTo(Layout.TruckAtBay)
+	truck:PivotTo(truckRestCF())
 	truck:SetEngine(false)
 	if repairDue > 0 then
 		spawnBreakout() -- still torn open from last night
@@ -3100,7 +3399,7 @@ function TourState:BuildSettlement()
 		end
 		rows[i] = {
 			Stop = i,
-			Address = stop.Number .. " " .. cfg.Street,
+			Address = if stop.Kind then stop.Number .. ", " .. cfg.Street else stop.Number .. " " .. cfg.Street,
 			Label = entry.Label,
 			Anomaly = entry.Anomaly,
 			Decision = decision or "None",
@@ -3143,7 +3442,7 @@ local P = Layout.P
 
 local WorldBuilder = {}
 local WORLD_NAME = "GarbageManWorld"
-local BUILD_VERSION = 19
+local BUILD_VERSION = 23
 
 local C = {
 	Asphalt = Color3.fromRGB(34, 34, 37),
@@ -3405,30 +3704,68 @@ end
 ---------------------------------------------------------------- depot
 local function buildDepot(root, day)
 	local f = folder(root, "Depot")
-	part(f, "Yard", Vector3.new(100, 1, 72), P(5, -0.45, -12), C.Concrete, { Material = Enum.Material.Concrete })
+	part(f, "Yard", Vector3.new(100, 1, 84), P(5, -0.45, -18), C.Concrete, { Material = Enum.Material.Concrete })
 
 	local fenceProps = { Material = Enum.Material.DiamondPlate, Transparency = 0.2 }
-	part(f, "FenceWest", Vector3.new(0.4, 6, 72), P(-45, 3, -12), C.Fence, fenceProps)
-	part(f, "FenceEast", Vector3.new(0.4, 6, 72), P(55, 3, -12), C.Fence, fenceProps)
-	part(f, "FenceSouth", Vector3.new(100, 6, 0.4), P(5, 3, -48), C.Fence, fenceProps)
+	part(f, "FenceWest", Vector3.new(0.4, 6, 84), P(-45, 3, -18), C.Fence, fenceProps)
+	part(f, "FenceEast", Vector3.new(0.4, 6, 84), P(55, 3, -18), C.Fence, fenceProps)
+	-- South: fence beyond the tipping walls (x -22..22, see below).
+	part(f, "FenceSouthW", Vector3.new(23, 6, 0.4), P(-33.5, 3, Layout.TipZ), C.Fence, fenceProps)
+	part(f, "FenceSouthE", Vector3.new(33, 6, 0.4), P(38.5, 3, Layout.TipZ), C.Fence, fenceProps)
 	part(f, "FenceNorthW", Vector3.new(35, 6, 0.4), P(-27.5, 3, 24), C.Fence, fenceProps)
 	part(f, "FenceNorthE", Vector3.new(45, 6, 0.4), P(32.5, 3, 24), C.Fence, fenceProps)
 	part(f, "GatePostW", Vector3.new(1, 8, 1), P(-10.5, 4, 24), C.Fence)
 	part(f, "GatePostE", Vector3.new(1, 8, 1), P(10.5, 4, 24), C.Fence)
+	-- Escape-proof: invisible walls on top of every fence line (nobody jumps over from the
+	-- truck, a counter or a crate), up to 22 studs.
+	local guard = { Transparency = 1, CastShadow = false, CanTouch = false, CanQuery = false }
+	part(f, "FenceGuard", Vector3.new(0.4, 16, 84), P(-45, 14, -18), C.Fence, guard)
+	part(f, "FenceGuard", Vector3.new(0.4, 16, 84), P(55, 14, -18), C.Fence, guard)
+	part(f, "FenceGuard", Vector3.new(100, 16, 0.4), P(5, 14, Layout.TipZ), C.Fence, guard)
+	-- The tipping opening: open for the truck's load, closed for people.
+	part(f, "FenceGuard", Vector3.new(14, 6, 0.4), P(0, 3, Layout.TipZ - 0.4), C.Fence, guard)
+	part(f, "FenceGuard", Vector3.new(35, 16, 0.4), P(-27.5, 14, 24), C.Fence, guard)
+	part(f, "FenceGuard", Vector3.new(45, 16, 0.4), P(32.5, 14, 24), C.Fence, guard)
+	part(f, "FenceGuard", Vector3.new(1, 14, 1), P(-10.5, 15, 24), C.Fence, guard)
+	part(f, "FenceGuard", Vector3.new(1, 14, 1), P(10.5, 15, 24), C.Fence, guard)
+	-- Sliding gate: shut before and after the shift; GameServer opens it while the truck is
+	-- out on the route. It runs just outside the fence and slides east behind it.
+	local gateProps = { Material = Enum.Material.DiamondPlate, Transparency = 0.15 }
+	local gateParts = {
+		part(f, "DepotGate", Vector3.new(20.4, 7, 0.3), P(0, 3.6, 24.75), C.Fence, gateProps),
+		part(f, "DepotGateRail", Vector3.new(20.4, 0.4, 0.4), P(0, 7.3, 24.75), C.TruckRed),
+		part(f, "DepotGateGuard", Vector3.new(20.4, 15, 0.3), P(0, 14.6, 24.75), C.Fence, guard),
+	}
+	local gateSign = plate(f, "DepotGateSign", Vector3.new(6, 1.2, 0.1), P(0, 4.6, 24.95), Vector3.zAxis, C.TruckRed, "NO ENTRY · NIGHT SHIFT ONLY", Color3.fromRGB(245, 240, 230))
+	table.insert(gateParts, gateSign)
+	for _, g in gateParts do
+		g:SetAttribute("ClosedCF", g.CFrame)
+		g:SetAttribute("OpenCF", g.CFrame + Vector3.new(21, 0, 0))
+		CollectionService:AddTag(g, "GM_DepotGate")
+	end
 	plate(f, "StreetSign", Vector3.new(7, 1.4, 0.2), P(15, 7.2, 23.7), -Vector3.zAxis, Color3.fromRGB(30, 70, 40), "HOLLOW LANE →", Color3.fromRGB(230, 230, 220))
 	part(f, "StreetSignPost", Vector3.new(0.3, 7, 0.3), P(15, 3.5, 23.9), C.Fence)
 
-	-- Unloading bay
-	part(f, "BayWall", Vector3.new(36, 12, 1.2), P(4, 6, -28), C.Wall, { Material = Enum.Material.Brick })
-	-- Company logo on the bay wall, lit from above.
-	logoSign(f, "CompanyLogo", 7, P(-7, 6.2, -27.3), Vector3.zAxis)
-	local logoLamp = part(f, "CompanyLogoLamp", Vector3.new(2.4, 0.3, 0.6), P(-7, 10.3, -27.1), Color3.fromRGB(255, 236, 190), { Material = Enum.Material.Neon, CanCollide = false })
-	light(logoLamp, "SpotLight", { Face = Enum.NormalId.Bottom, Range = 12, Angle = 70, Brightness = 2, Color = Color3.fromRGB(255, 230, 190) })
-	part(f, "BayLineW", Vector3.new(0.5, 0.06, 18), P(-6, 0.08, -17), C.Line, { CanCollide = false })
-	part(f, "BayLineE", Vector3.new(0.5, 0.06, 18), P(6, 0.08, -17), C.Line, { CanCollide = false })
-	part(f, "BayStopBar", Vector3.new(12.5, 0.06, 0.8), P(0, 0.08, -26), C.Line, { CanCollide = false })
-	plate(f, "BaySign", Vector3.new(9, 3, 0.2), P(11, 8.5, -27.3), Vector3.zAxis, C.Dark, day.Bay.Label, Color3.fromRGB(240, 200, 70), "Bay")
-	local flood = part(f, "BayFlood", Vector3.new(2, 0.5, 1), P(11, 11.2, -27), Color3.fromRGB(220, 225, 255), { Material = Enum.Material.Neon, CanCollide = false })
+	-- Tipping edge in the south fence: two brick walls flank a 14-stud opening with a
+	-- steel kerb; the truck backs up to it and its load goes over onto the heap behind.
+	local tz = Layout.TipZ
+	for _, sx in { -1, 1 } do
+		part(f, "TipWall", Vector3.new(15, 12, 1.2), P(sx * 14.5, 6, tz - 0.4), C.Wall, { Material = Enum.Material.Brick })
+	end
+	part(f, "TipGantry", Vector3.new(30, 0.8, 0.8), P(0, 12.4, tz - 0.4), Color3.fromRGB(60, 60, 64), { Material = Enum.Material.DiamondPlate })
+	part(f, "TipKerb", Vector3.new(14, 0.5, 0.6), P(0, 0.3, tz + 0.5), C.Hazard)
+	part(f, "TipPad", Vector3.new(16, 0.06, 16), P(0, 0.08, tz + 8), Color3.fromRGB(78, 76, 72), { Material = Enum.Material.Concrete, CanCollide = false })
+	part(f, "BayLineW", Vector3.new(0.5, 0.06, 16), P(-7, 0.14, tz + 8), C.Line, { CanCollide = false })
+	part(f, "BayLineE", Vector3.new(0.5, 0.06, 16), P(7, 0.14, tz + 8), C.Line, { CanCollide = false })
+	-- Company logo on the west wall, lit from above; safety sign above it.
+	logoSign(f, "CompanyLogo", 5.4, P(-14.5, 4.2, tz + 0.3), Vector3.zAxis)
+	local logoLamp = part(f, "CompanyLogoLamp", Vector3.new(2.4, 0.3, 0.6), P(-14.5, 7.35, tz + 0.5), Color3.fromRGB(255, 236, 190), { Material = Enum.Material.Neon, CanCollide = false })
+	light(logoLamp, "SpotLight", { Face = Enum.NormalId.Bottom, Range = 9, Angle = 80, Brightness = 2, Color = Color3.fromRGB(255, 230, 190) })
+	plate(f, "SafetySign", Vector3.new(8, 2.2, 0.2), P(-14.5, 9.4, tz + 0.3), Vector3.zAxis, Color3.fromRGB(230, 200, 40), "DAYS WITHOUT INCIDENT: 0", Color3.fromRGB(20, 20, 20))
+	-- Bay sign and the rule on the east wall, a flood light on the gantry.
+	plate(f, "BaySign", Vector3.new(9, 3, 0.2), P(14.5, 8.6, tz + 0.3), Vector3.zAxis, C.Dark, day.Bay.Label, Color3.fromRGB(240, 200, 70), "Bay")
+	plate(f, "RuleSign", Vector3.new(11, 1.4, 0.2), P(14.5, 5.2, tz + 0.3), Vector3.zAxis, C.Dark, "DO NOT COMPACT WHAT YOU CANNOT NAME", Color3.fromRGB(230, 220, 200), nil, Enum.Font.GothamBold)
+	local flood = part(f, "BayFlood", Vector3.new(2, 0.5, 1), P(0, 11.7, tz + 0.4), Color3.fromRGB(220, 225, 255), { Material = Enum.Material.Neon, CanCollide = false })
 	light(flood, "PointLight", { Range = 42, Brightness = 1.2, Color = Color3.fromRGB(200, 210, 255), Shadows = true })
 
 	-- Walkway paint from the bay to the quarantine window
@@ -3521,8 +3858,6 @@ local function buildDepot(root, day)
 			CanCollide = false,
 		})
 	end
-	plate(f, "SafetySign", Vector3.new(8, 2.2, 0.2), P(-6, 8.6, -27.3), Vector3.zAxis, Color3.fromRGB(230, 200, 40), "DAYS WITHOUT INCIDENT: 0", Color3.fromRGB(20, 20, 20))
-	plate(f, "RuleSign", Vector3.new(10, 1.4, 0.2), P(-6, 5.8, -27.3), Vector3.zAxis, C.Dark, "DO NOT COMPACT WHAT YOU CANNOT NAME", Color3.fromRGB(230, 220, 200), nil, Enum.Font.GothamBold)
 	local w = Layout.Window
 	part(qf, "ShelfGlow", Vector3.new(0.15, 0.2, w.ZMax - w.ZMin), P(31.05, 2.95, (w.ZMin + w.ZMax) / 2), Color3.fromRGB(140, 220, 180), { Material = Enum.Material.Neon, CanCollide = false })
 end
@@ -3546,7 +3881,7 @@ local function buildSpareTruck(root, truck: Model)
 	if box then
 		box.Color = Color3.fromRGB(150, 150, 144)
 	end
-	spare:PivotTo(Layout.Facing(-24, -16, Vector3.zAxis))
+	spare:PivotTo(Layout.Facing(-36, 8, Vector3.zAxis)) -- north-west corner, clear of the turn
 	spare.Parent = root
 end
 
@@ -3885,12 +4220,11 @@ local function tree(f, pos: Vector3, height: number)
 	})
 end
 
--- The ring is built from RING_N straight pieces. Each piece is as long as the chord
+-- The loop is built from RING_N straight pieces. Each piece is as long as the chord
 -- of its outer edge, so neighbours meet exactly at the outer corners (no gaps) and
--- overlap a little on the inside; every other piece sits 0.01 higher so the overlap
--- always has a clear winner (no flicker). 120 pieces: the polygon is within 0.05 studs
--- of a true circle.
-local RING_N = 120
+-- overlap a little on the inside at the rounded corners; every other piece sits 0.01
+-- higher so the overlap always has a clear winner (no flicker).
+local RING_N = 160
 
 local function inArc(deg: number, from: number?, to: number?): boolean
 	if not from or not to then
@@ -3907,15 +4241,15 @@ end
 
 local function ringBand(f, name, r0: number, r1: number, top: number, color: Color3, material: Enum.Material, skipFrom: number?, skipTo: number?, onlyFrom: number?, onlyTo: number?)
 	local step = 360 / RING_N
-	local half = math.pi / RING_N
-	local ao, ai = r1 * math.cos(half), r0 * math.cos(half)
-	local depth, mid = ao - ai, (ao + ai) / 2
-	local len = 2 * r1 * math.sin(half) + 0.02
+	local depth, mid = r1 - r0, (r0 + r1) / 2
 	for k = 0, RING_N - 1 do
 		local deg = (k + 0.5) * step
 		local skip = skipFrom ~= nil and inArc(deg, skipFrom, skipTo)
 		local only = onlyFrom == nil or inArc(deg, onlyFrom, onlyTo)
 		if only and not skip then
+			-- As long as the outer edge of this piece (straights: exact; corners: the
+			-- outer chord, overlapping a little on the inside).
+			local len = (Layout.RingPos((k + 1) * step, r1) - Layout.RingPos(k * step, r1)).Magnitude + 0.02
 			local y = top - 0.5 + (if k % 2 == 0 then 0.01 else 0)
 			local pos = Layout.RingPos(deg, mid, y)
 			local cf = CFrame.lookAt(pos, pos + Layout.RingOutward(deg))
@@ -3930,16 +4264,16 @@ local MOUTH_FROM, MOUTH_TO = Layout.EntranceAngle - 16, Layout.EntranceAngle + 1
 local function buildRingRoad(f)
 	local R, half, walk = Layout.RingRadius, Layout.RoadHalf, Layout.WalkWidth
 	-- One meadow under everything (inside and outside the ring).
-	part(f, "Meadow", Vector3.new(1, 2 * (Layout.BoundRadius + 20), 2 * (Layout.BoundRadius + 20)), CFrame.new(P(Layout.RingCenterXZ.X, -0.48, Layout.RingCenterXZ.Y)) * CFrame.Angles(0, 0, math.rad(90)), C.Grass, {
+	local meadow = 2 * (Layout.SquareHalf + 130)
+	part(f, "Meadow", Vector3.new(meadow, 1, meadow), P(Layout.RingCenterXZ.X, -0.48, Layout.RingCenterXZ.Y), C.Grass, {
 		Material = Enum.Material.Grass,
-		Shape = Enum.PartType.Cylinder,
 	})
 	ringBand(f, "Asphalt", R - half, R + half, 0.1, C.Asphalt, Enum.Material.Asphalt)
 	ringBand(f, "SidewalkOuter", R + half, R + half + walk, Layout.SidewalkTop, C.Sidewalk, Enum.Material.Concrete)
 	ringBand(f, "SidewalkInner", R - half - walk, R - half, Layout.SidewalkTop, C.Sidewalk, Enum.Material.Concrete, MOUTH_FROM, MOUTH_TO)
 	-- The mouth of the depot road (asphalt fan up to the ring) and the road to the gate.
 	ringBand(f, "Asphalt", R - half - 30, R - half, 0.1, C.Asphalt, Enum.Material.Asphalt, nil, nil, MOUTH_FROM, MOUTH_TO)
-	local mouthZ = Layout.RingCenterXZ.Y + (R - half - 30) * math.cos(math.rad(16)) + 2
+	local mouthZ = Layout.RingCenterXZ.Y + Layout.SquareHalf - half - 30 + 2
 	local roadLen = mouthZ - 24
 	part(f, "DepotRoad", Vector3.new(16, 1, roadLen), P(0, -0.4, 24 + roadLen / 2), C.Asphalt, { Material = Enum.Material.Asphalt })
 	for z = 28, mouthZ - 4, 8 do
@@ -4024,6 +4358,12 @@ local function buildPlayground(f)
 	light(head, "PointLight", { Range = 22, Brightness = 0.8, Color = C.Lamp, Shadows = false })
 	CollectionService:AddTag(head, "GM_FlickerLamp")
 	plate(g, "PlaygroundSign", Vector3.new(6, 1.4, 0.2), (h * CFrame.new(-6, 3, -15.3)).Position, h.LookVector, Color3.fromRGB(40, 70, 40), "PLAYGROUND · CLOSED AT DUSK", Color3.fromRGB(230, 230, 210))
+	-- Litter bins on posts (the stop's own pickup stands in a wheelie bin by the gate;
+	-- DayConfig extras with Spot "litter" lie by the one at the back).
+	for _, spot in { { -12, 7.6 }, { 12.5, -11.6 } } do
+		gp("LitterPost", Vector3.new(0.3, 3, 0.3), spot[1], 1.5, spot[2] + 0.9, Color3.fromRGB(50, 56, 50))
+		gp("LitterBin", Vector3.new(2, 1.6, 1.6), spot[1], 2, spot[2], Color3.fromRGB(40, 70, 46), { Shape = Enum.PartType.Cylinder }, CFrame.Angles(0, 0, math.rad(90)))
+	end
 end
 
 -- The tower block ("Hollow Towers"): three storeys you can walk into. A stair runs up
@@ -4126,79 +4466,84 @@ local function buildTower(f)
 	end
 end
 
--- The garbage heap south of the depot: modular piles in stages 0..HEAP_STAGES. Stage 0
--- is always there; GameServer shows stage k after the k-th unload with ordinary trash.
--- Every pile carries HeapStage = k; hidden piles are fully transparent and don't collide.
-local HEAP_STAGES = 8
-WorldBuilder.HeapStages = HEAP_STAGES
+-- The garbage heap behind the tipping edge: a dirt pit with berms, a tally board and
+-- a flood light. The heap itself (a dome of trash with the newest bags on top) is
+-- drawn by GameServer from the run's bag count (Layout.HeapShape / HeapBagCF).
+WorldBuilder.HeapStages = 8 -- kept for old callers
+local BAG_COLORS = { Color3.fromRGB(18, 18, 20), Color3.fromRGB(24, 30, 24), Color3.fromRGB(34, 34, 38), Color3.fromRGB(22, 22, 30), Color3.fromRGB(150, 140, 110) }
+-- One piece of the heap's surface: mostly bags, now and then a crate or a can.
+function WorldBuilder.HeapBag(parent: Instance, k: number, cf: CFrame): BasePart
+	local kind = if k % 9 == 4 then "crate" elseif k % 7 == 3 then "can" else "bag"
+	local p
+	if kind == "crate" then
+		p = part(parent, "HeapCrate", Vector3.new(2, 1.4, 1.6), cf, Color3.fromRGB(110, 90, 60), { Material = Enum.Material.Wood })
+	elseif kind == "can" then
+		p = part(parent, "HeapCan", Vector3.new(1.2, 0.8, 0.8), cf, Color3.fromRGB(120, 124, 128), { Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder })
+	else
+		p = part(parent, "HeapBag", Vector3.new(2.3, 1.7, 2.1), cf, BAG_COLORS[k % #BAG_COLORS + 1], { Shape = Enum.PartType.Ball, Reflectance = 0.05, Material = Enum.Material.Plastic })
+	end
+	p.CanCollide = false
+	return p
+end
+
 local function buildHeap(root)
 	local f = folder(root, "Heap")
 	local c = Layout.HeapCenter
-	local colors = {
-		Color3.fromRGB(36, 34, 30),
-		Color3.fromRGB(48, 44, 38),
-		Color3.fromRGB(22, 22, 24), -- bags
-		Color3.fromRGB(58, 52, 42),
-		Color3.fromRGB(70, 60, 44),
-	}
-	local n = 0
-	local function pile(stage: number, x: number, z: number, d: number, h: number, kind: string)
-		n += 1
-		local color = colors[(n * 7) % #colors + 1]
-		local p
-		if kind == "bag" then
-			p = part(f, "HeapBag", Vector3.new(d, h, d), CFrame.new(c + Vector3.new(x, h * 0.4, z)) * CFrame.Angles(0, n, 0.3), Color3.fromRGB(18, 18, 20), { Shape = Enum.PartType.Ball, Reflectance = 0.05 })
-		elseif kind == "box" then
-			p = part(f, "HeapCrate", Vector3.new(d, h, d * 0.8), CFrame.new(c + Vector3.new(x, h * 0.5, z)) * CFrame.Angles(0.3, n, 0.2), Color3.fromRGB(110, 90, 60), { Material = Enum.Material.Wood })
-		else
-			p = part(f, "HeapPile", Vector3.new(d, h, d * 0.9), CFrame.new(c + Vector3.new(x, h * 0.35, z)) * CFrame.Angles(0, n * 0.7, 0), color, { Shape = Enum.PartType.Ball, Material = Enum.Material.Ground })
-		end
-		p:SetAttribute("HeapStage", stage)
-		p:SetAttribute("ShowT", 0)
-		if stage > 0 then
-			p.Transparency = 1
-			p.CanCollide = false
-		end
+	local tz = Layout.TipZ
+	local dirt = Color3.fromRGB(46, 40, 32)
+	part(f, "PitFloor", Vector3.new(74, 0.2, 30), P(0, 0.08, tz - 16), Color3.fromRGB(38, 33, 27), { Material = Enum.Material.Ground })
+	-- Berms round the pit (west, east, south).
+	for _, sx in { -1, 1 } do
+		part(f, "Berm", Vector3.new(5, 3, 30), CFrame.new(P(sx * 38, 0.8, tz - 16)) * CFrame.Angles(0, 0, math.rad(sx * 18)), dirt, { Material = Enum.Material.Ground })
 	end
-	-- Stage 0: a small base mound.
-	pile(0, 0, 0, 10, 4, "pile")
-	pile(0, 3, 2, 3, 2.6, "bag")
-	pile(0, -3, -1, 2.6, 2.2, "bag")
-	-- Each stage widens the base and raises the top.
-	for s = 1, HEAP_STAGES do
-		local r = 3 + s * 1.7
-		local count = 4 + math.floor(s / 2)
-		for k = 1, count do
-			local a = (k / count) * math.pi * 2 + s * 0.9
-			local x, z = math.cos(a) * r, math.sin(a) * r * 0.8
-			local kind = if (k + s) % 4 == 0 then "box" elseif (k + s) % 2 == 0 then "bag" else "pile"
-			local d = if kind == "pile" then 6 + s * 0.6 else 2.6 + (k % 2) * 0.6
-			local h = if kind == "pile" then 3 + s * 0.5 else 2.2
-			pile(s, x, z, d, h, kind)
-		end
-		pile(s, (s % 3 - 1) * 1.2, (s % 2) * 1.0 - 0.5, 9 - s * 0.4, 4 + s * 1.15, "pile")
-	end
-	-- A tally board facing the ring road (GameServer writes the count), lit by a flood.
-	local boardPos = c + Vector3.new(0, 4.5, -19)
-	plate(f, "HeapBoard", Vector3.new(10, 3, 0.2), boardPos, -Vector3.zAxis, C.Dark, "HEAP: 0 BAGS", Color3.fromRGB(250, 204, 21), nil, Enum.Font.GothamBlack)
-	part(f, "HeapBoardPost", Vector3.new(0.4, 4.5, 0.4), c + Vector3.new(0, 2.25, -18.8), C.Fence)
-	local flood = part(f, "HeapFlood", Vector3.new(1.6, 0.6, 1), c + Vector3.new(14, 12, -10), Color3.fromRGB(230, 230, 255), { Material = Enum.Material.Neon, CanCollide = false })
-	light(flood, "SpotLight", { Face = Enum.NormalId.Bottom, Range = 40, Angle = 80, Brightness = 1.4, Color = Color3.fromRGB(210, 215, 255) })
-	part(f, "HeapFloodPole", Vector3.new(0.5, 12, 0.5), c + Vector3.new(14, 6, -10), Color3.fromRGB(45, 45, 48))
+	part(f, "Berm", Vector3.new(80, 3, 5), CFrame.new(P(0, 0.8, tz - 31.5)) * CFrame.Angles(math.rad(18), 0, 0), dirt, { Material = Enum.Material.Ground })
+	-- The heap: a dome (hidden while there is none) and the bags on its surface.
+	local core = part(f, "HeapCore", Vector3.new(4, 2, 4), CFrame.new(c), Color3.fromRGB(30, 28, 24), { Shape = Enum.PartType.Ball, Material = Enum.Material.Ground })
+	core.Transparency = 1
+	core.CanCollide = false
+	folder(f, "Bags")
+	-- Tally boards: one facing the road, one facing the yard (GameServer writes them).
+	plate(f, "HeapBoard", Vector3.new(10, 3, 0.2), P(24, 5.5, tz - 29), -Vector3.zAxis, C.Dark, "HEAP: 0 BAGS", Color3.fromRGB(250, 204, 21), nil, Enum.Font.GothamBlack)
+	part(f, "HeapBoardPost", Vector3.new(0.4, 5.5, 0.4), P(24, 2.75, tz - 28.8), C.Fence)
+	plate(f, "HeapBoard", Vector3.new(8, 2.4, 0.2), P(30, 4.5, tz - 1.2), Vector3.zAxis, C.Dark, "HEAP: 0 BAGS", Color3.fromRGB(250, 204, 21), nil, Enum.Font.GothamBlack)
+	part(f, "HeapBoardPost", Vector3.new(0.4, 4.5, 0.4), P(30, 2.25, tz - 1.4), C.Fence)
+	local flood = part(f, "HeapFlood", Vector3.new(1.6, 0.6, 1), P(-28, 13, tz - 8), Color3.fromRGB(230, 230, 255), { Material = Enum.Material.Neon, CanCollide = false })
+	light(flood, "SpotLight", { Face = Enum.NormalId.Bottom, Range = 45, Angle = 90, Brightness = 1.5, Color = Color3.fromRGB(210, 215, 255) })
+	part(f, "HeapFloodPole", Vector3.new(0.5, 13, 0.5), P(-28, 6.5, tz - 8), Color3.fromRGB(45, 45, 48))
+	local _ = c
 end
 
 local function buildStreet(root, day)
 	local f = folder(root, "Street")
 	buildRingRoad(f)
 	for i, stop in day.Stops do
-		buildHouse(f, i, stop)
+		if Layout.StopKind(i) == "house" then
+			buildHouse(f, i, stop)
+		else
+			-- Playground and tower block: a street lamp at the curb like every house.
+			local h = Layout.HouseCF(i)
+			local cd = Layout.CurbDepth(i)
+			local lf = folder(f, "Lamp" .. i)
+			part(lf, "LampPole", Vector3.new(0.5, 12, 0.5), (h * CFrame.new(5, 6, -(cd - 2.6))).Position, Color3.fromRGB(45, 45, 48))
+			part(lf, "LampArm", Vector3.new(0.3, 0.3, 2.8), h * CFrame.new(5, 12, -(cd - 1.3)), Color3.fromRGB(45, 45, 48))
+			local head = part(lf, "LampHead", Vector3.new(1.2, 0.4, 0.8), Layout.LampPos(i), C.Lamp, { Material = Enum.Material.Neon, CanCollide = false })
+			light(head, "PointLight", { Range = 30, Brightness = 1.4, Color = C.Lamp, Shadows = false })
+		end
 	end
 	buildPlayground(f)
 	buildTower(f)
-	-- Back gardens: a dark tree line behind the plots.
-	for deg = 0, 359, 13 do
-		if not inArc(deg, Layout.PlotAngles[Layout.TowerPlot] - 8, Layout.PlotAngles[Layout.TowerPlot] + 8) then
-			tree(f, Layout.RingPos(deg + (deg % 3), Layout.RingRadius + 72 + (deg % 5), 0), 9 + (deg % 3))
+	-- Back gardens: a dark tree line behind the plots (not where the tower and the
+	-- playground stand), and small woods on the two empty corners.
+	local pg, tw = Layout.StopAngle(Layout.PlaygroundStop), Layout.StopAngle(Layout.TowerStop)
+	for deg = 0, 359, 9 do
+		if not inArc(deg, tw - 12, tw + 12) and not inArc(deg, pg - 10, pg + 10) then
+			tree(f, Layout.RingPos(deg + (deg % 3), Layout.RingRadius + 80 + (deg % 5), 0), 9 + (deg % 3))
+		end
+	end
+	for _, corner in { 45, 225 } do
+		for k = 0, 6 do
+			local u = corner - 9 + k * 3
+			tree(f, Layout.RingPos(u, Layout.RingRadius + 30 + (k * 11) % 34, 0), 8 + k % 4)
 		end
 	end
 end
@@ -4268,12 +4613,13 @@ local function buildTruck(root)
 	local cabNo = { CanCollide = false }
 	local glass = { Material = Enum.Material.Glass, Transparency = 0.45, CanCollide = false }
 	local glassColor = Color3.fromRGB(30, 40, 55)
-	part(m, "CabFloor", Vector3.new(7.6, 0.4, 5.5), L(0, 2.5, -8.25), C.Truck, cabNo)
+	-- Floor and sides fit between front and back wall: no two faces share a plane (that flickers).
+	part(m, "CabFloor", Vector3.new(7, 0.4, 4.9), L(0, 2.5, -8.25), C.Truck, cabNo)
 	part(m, "CabRoof", Vector3.new(7.6, 0.4, 5.5), L(0, 8.4, -8.25), C.Truck, cabNo)
 	part(m, "CabFront", Vector3.new(7.6, 2.6, 0.3), L(0, 3.6, -10.85), C.Truck, cabNo)
 	part(m, "CabBack", Vector3.new(7.6, 5.5, 0.3), L(0, 5.45, -5.65), C.Truck, cabNo)
 	for _, x in { -3.65, 3.65 } do
-		part(m, "CabSide", Vector3.new(0.3, 2.6, 5.5), L(x, 3.6, -8.25), C.TruckRed, cabNo)
+		part(m, "CabSide", Vector3.new(0.3, 2.6, 4.9), L(x, 3.6, -8.25), C.TruckRed, cabNo)
 		part(m, "CabPillar", Vector3.new(0.3, 3.3, 0.4), L(x, 6.55, -10.8), C.Truck, cabNo)
 		part(m, "SideWindow", Vector3.new(0.12, 3.3, 4.6), L(x, 6.55, -8.25), glassColor, glass)
 	end
@@ -4337,7 +4683,7 @@ local function buildTruck(root)
 			Brightness = 3,
 			Color = Color3.fromRGB(255, 240, 210),
 		})
-		lamp("Taillight", Vector3.new(0.8, 0.8, 0.1), L(x * 1.2, 3.2, 11.07), Color3.fromRGB(220, 30, 30), "PointLight", {
+		lamp("Taillight", Vector3.new(0.8, 0.8, 0.1), L(x * 1.2, 3.2, 11.14), Color3.fromRGB(220, 30, 30), "PointLight", {
 			Range = 8,
 			Brightness = 1,
 			Color = Color3.fromRGB(255, 40, 40),
@@ -4388,7 +4734,7 @@ local function buildTruck(root)
 	end
 	-- Reverse lights: only on while backing up (TruckDriver:SetReverse).
 	for _, x in { -1.6, 1.6 } do
-		local r = part(m, "ReverseLight", Vector3.new(0.7, 0.5, 0.1), L(x, 3.2, 11.07), Color3.fromRGB(90, 90, 86), { CanCollide = false })
+		local r = part(m, "ReverseLight", Vector3.new(0.7, 0.5, 0.1), L(x, 3.2, 11.14), Color3.fromRGB(90, 90, 86), { CanCollide = false })
 		light(r, "SpotLight", { Face = Enum.NormalId.Back, Range = 22, Angle = 80, Brightness = 2, Color = Color3.fromRGB(240, 240, 255), Enabled = false })
 	end
 
@@ -4496,15 +4842,51 @@ local function buildHome(root)
 		return p
 	end
 	local no = { CanCollide = false }
+	-- A window in an outer wall (the wall itself leaves the hole). `axis` is the wall's
+	-- normal ("X" or "Z"), `inward` (+1/-1) which side of it the room is on.
+	-- Prepared for a later window anomaly: the glass is tagged GM_HomeWindow and carries
+	-- WindowId and OutsideCF (a spot just outside, facing in); a hidden curtain
+	-- (HomeWindowCurtain = id, ShowT) can be drawn by setting its Transparency to ShowT.
+	local function window(id: string, x, y, z, axis: string, w, ht, inward: number, frosted: boolean?)
+		local cf = h * CFrame.new(x, y, z) * (if axis == "X" then CFrame.Angles(0, math.rad(90), 0) else CFrame.identity)
+		local trim = Color3.fromRGB(226, 222, 210)
+		local glass = part(f, "WindowPane", Vector3.new(w, ht, 0.1), cf, if frosted then Color3.fromRGB(200, 210, 215) else Color3.fromRGB(26, 34, 48), {
+			Material = Enum.Material.Glass,
+			Transparency = if frosted then 0.25 else 0.55,
+			CanCollide = true,
+		})
+		glass:SetAttribute("WindowId", id)
+		glass:SetAttribute("OutsideCF", cf * CFrame.new(0, -0.5, -inward * 2.5) * CFrame.Angles(0, if inward > 0 then math.pi else 0, 0))
+		CollectionService:AddTag(glass, "GM_HomeWindow")
+		-- Frame and sill sit inside the opening, so none of their faces share a plane
+		-- with the wall's reveal (that flickers).
+		for _, sx in { -1, 1 } do
+			part(f, "WindowFrame", Vector3.new(0.25, ht - 0.2, 0.56), cf * CFrame.new(sx * (w / 2 - 0.125), 0.1, 0), trim, no)
+		end
+		part(f, "WindowFrame", Vector3.new(w - 0.5, 0.25, 0.56), cf * CFrame.new(0, ht / 2 - 0.125, 0), trim, no)
+		part(f, "WindowSill", Vector3.new(w + 0.6, 0.2, 1.1), cf * CFrame.new(0, -ht / 2 + 0.1, inward * 0.25), trim, no)
+		if not frosted then
+			part(f, "WindowMullion", Vector3.new(0.12, ht - 0.45, 0.16), cf * CFrame.new(0, -0.025, 0), trim, no)
+		end
+		local curtain = part(f, "WindowCurtain", Vector3.new(w + 0.4, ht + 0.3, 0.08), cf * CFrame.new(0, 0.1, inward * 0.6), Color3.fromRGB(110, 40, 40), {
+			Material = Enum.Material.Fabric,
+			CanCollide = false,
+		})
+		curtain:SetAttribute("HomeWindowCurtain", id)
+		curtain:SetAttribute("ShowT", 0)
+		curtain.Transparency = 1
+		return glass
+	end
 
 	---------------------------------------------------------------- bedroom (x -8..8, z -7..7)
 	hp("Floor", Vector3.new(16, 0.4, 14), 0, -0.2, 0, Color3.fromRGB(110, 80, 56), { Material = Enum.Material.WoodPlanks })
 	hp("Ceiling", Vector3.new(16, 0.4, 14), 0, 9.2, 0, Color3.fromRGB(200, 196, 186))
-	hp("WallBack", Vector3.new(16, 9, 0.4), 0, 4.5, 7, wallC)
+	xWall("WallBack", 7, -8, 8, { { X0 = -6.5, X1 = -3.5, Y0 = 3.5, Y1 = 6.5 } })
 	hp("WallLeft", Vector3.new(0.4, 9, 14), -8, 4.5, 0, wallC)
 	zWall("WallRight", 8, -7, 7, { { Z0 = -5, Z1 = -1.5, Y0 = door.Y0, Y1 = door.Y1 } })
 	wallWithHoles(f, "WallFront", h * CFrame.new(0, 0, -7), 16, 9, 0.4, { { X0 = -2.5, X1 = 2.5, Y0 = 3, Y1 = 7 } }, wallC)
-	hp("WindowGlass", Vector3.new(5, 4, 0.1), 0, 5, -7, Color3.fromRGB(170, 190, 215), { Material = Enum.Material.Glass, Transparency = 0.5 })
+	window("bedroom", 0, 5, -7, "Z", 5, 4, 1)
+	window("bedroom_back", -5, 5, 7, "Z", 3, 3, -1)
 	local dawn = hp("Dawn", Vector3.new(5, 4, 0.1), 0, 5, -7.6, Color3.fromRGB(200, 210, 230), { Material = Enum.Material.Neon, Transparency = 0.2 })
 	light(dawn, "SurfaceLight", { Face = Enum.NormalId.Back, Range = 18, Brightness = 1.2, Color = Color3.fromRGB(190, 205, 235), Angle = 90 })
 	-- Bed with pillow and a tangled blanket
@@ -4523,7 +4905,7 @@ local function buildHome(root)
 	hp("Uniform", Vector3.new(1.8, 2.4, 0.3), -7.6, 5, 2, Color3.fromRGB(236, 234, 226), { Material = Enum.Material.Fabric })
 	hp("UniformStripe", Vector3.new(1.82, 0.2, 0.32), -7.6, 4.6, 2, Color3.fromRGB(186, 30, 30), { Material = Enum.Material.Neon })
 	hp("Poster", Vector3.new(0.1, 3, 2.2), 7.75, 5.5, 3.5, Color3.fromRGB(60, 90, 120))
-	hp("Rug", Vector3.new(5, 0.05, 3.4), -1.5, 0.03, 1, Color3.fromRGB(120, 50, 44), { Material = Enum.Material.Fabric })
+	hp("Rug", Vector3.new(5, 0.1, 3.4), -1.5, 0.05, 1, Color3.fromRGB(120, 50, 44), { Material = Enum.Material.Fabric })
 	-- FLESH MASS: something breathes under the bed; exorcism with candles around the rug.
 	local under = sign(hp("UnderBedGlow", Vector3.new(3.8, 0.1, 6.6), 3, 0.08, 3, Color3.fromRGB(150, 20, 20), { Material = Enum.Material.Neon, Transparency = 0.55, CanCollide = false }), "heavy")
 	light(under, "PointLight", { Range = 9, Brightness = 0.8, Color = Color3.fromRGB(255, 40, 30), Enabled = false })
@@ -4543,14 +4925,15 @@ local function buildHome(root)
 
 	---------------------------------------------------------------- hallway (x 8..14, z -7..21)
 	hp("HallFloor", Vector3.new(6, 0.4, 28), 11, -0.2, 7, Color3.fromRGB(96, 72, 52), { Material = Enum.Material.WoodPlanks })
-	hp("HallRunner", Vector3.new(2.6, 0.05, 22), 11, 0.03, 8, Color3.fromRGB(70, 46, 40), { Material = Enum.Material.Fabric })
+	hp("HallRunner", Vector3.new(2.6, 0.1, 22), 11, 0.05, 8, Color3.fromRGB(70, 46, 40), { Material = Enum.Material.Fabric })
 	hp("HouseCeiling", Vector3.new(22, 0.4, 28), 19, 9.2, 7, Color3.fromRGB(190, 186, 176))
 	zWall("HallWallL", 8, 7, 21, {}, hallC)
 	zWall("HallWallR", 14, -7, 21, {
 		{ Z0 = -4, Z1 = -0.5, Y0 = door.Y0, Y1 = door.Y1 },
 		{ Z0 = 10, Z1 = 14, Y0 = door.Y0, Y1 = door.Y1 },
 	}, hallC)
-	xWall("HallEnd", -7, 8, 14, {}, hallC)
+	xWall("HallEnd", -7, 8, 14, { { X0 = 9.5, X1 = 12.5, Y0 = 4, Y1 = 7 } }, hallC)
+	window("hall", 11, 5.5, -7, "Z", 3, 3, 1)
 	xWall("HallFront", 21, 8, 14, {}, hallC)
 	local bulb = hp("HallBulb", Vector3.new(0.6, 0.6, 0.6), 11, 8.6, 6, Color3.fromRGB(255, 230, 180), { Material = Enum.Material.Neon, CanCollide = false, Shape = Enum.PartType.Ball })
 	light(bulb, "PointLight", { Range = 16, Brightness = 0.55, Color = Color3.fromRGB(255, 215, 160) })
@@ -4572,7 +4955,8 @@ local function buildHome(root)
 
 	---------------------------------------------------------------- bathroom (x 14..24, z -7..3)
 	hp("BathFloor", Vector3.new(10, 0.4, 10), 19, -0.2, -2, Color3.fromRGB(200, 205, 200), { Material = Enum.Material.Slate })
-	xWall("BathFront", -7, 14, 24, {})
+	xWall("BathFront", -7, 14, 24, { { X0 = 17, X1 = 21, Y0 = 5.5, Y1 = 7.5 } })
+	window("bath", 19, 6.5, -7, "Z", 4, 2, 1, true)
 	zWall("BathWallR", 24, -7, 3, {})
 	xWall("LivingSplit", 3, 14, 30, {})
 	hp("Bathtub", Vector3.new(6, 1.8, 3), 19, 0.9, -5.3, Color3.fromRGB(235, 235, 230))
@@ -4590,9 +4974,10 @@ local function buildHome(root)
 	---------------------------------------------------------------- living room + kitchen (x 14..30, z 3..21)
 	hp("LivingFloor", Vector3.new(16, 0.4, 18), 22, -0.2, 12, Color3.fromRGB(104, 78, 56), { Material = Enum.Material.WoodPlanks })
 	zWall("LivingWallR", 30, 3, 21, { { Z0 = 8, Z1 = 13, Y0 = 3, Y1 = 7 } })
-	xWall("LivingBack", 21, 14, 30, {})
-	hp("LivingWindow", Vector3.new(0.1, 4, 5), 30, 5, 10.5, Color3.fromRGB(30, 40, 60), { Material = Enum.Material.Glass, Transparency = 0.4 })
-	local frost = sign(hp("FrostWindow", Vector3.new(0.15, 4, 5), 29.75, 5, 10.5, Color3.fromRGB(210, 235, 255), { Material = Enum.Material.Ice, Transparency = 0.15, CanCollide = false }), "cold")
+	xWall("LivingBack", 21, 14, 30, { { X0 = 21, X1 = 27, Y0 = 4, Y1 = 7 } })
+	window("kitchen", 24, 5.5, 21, "Z", 6, 3, -1)
+	window("living", 30, 5, 10.5, "X", 5, 4, -1)
+	local frost = sign(hp("FrostWindow", Vector3.new(0.15, 3.8, 5), 29.6, 5.1, 10.5, Color3.fromRGB(210, 235, 255), { Material = Enum.Material.Ice, Transparency = 0.15, CanCollide = false }), "cold")
 	light(frost, "PointLight", { Range = 14, Brightness = 0.9, Color = Color3.fromRGB(150, 200, 255), Enabled = false })
 	hp("Sofa", Vector3.new(2.6, 2, 6), 22.5, 1, 15, Color3.fromRGB(70, 60, 80), { Material = Enum.Material.Fabric })
 	hp("SofaBack", Vector3.new(0.8, 3.2, 6), 21.4, 1.6, 15, Color3.fromRGB(70, 60, 80), { Material = Enum.Material.Fabric })
@@ -4608,7 +4993,7 @@ local function buildHome(root)
 	light(floorLamp, "PointLight", { Range = 14, Brightness = 0.45, Color = Color3.fromRGB(255, 205, 150) })
 	-- Kitchen corner: counter, fridge, table
 	hp("Counter", Vector3.new(8, 3, 1.8), 24, 1.5, 20, Color3.fromRGB(180, 175, 160))
-	hp("Fridge", Vector3.new(2.4, 7, 2.4), 29, 3.5, 19.5, Color3.fromRGB(220, 222, 220))
+	hp("Fridge", Vector3.new(2.4, 7, 2.4), 28.5, 3.5, 19.5, Color3.fromRGB(220, 222, 220))
 	hp("KitchenTable", Vector3.new(3, 0.3, 3), 19, 2.8, 8, Color3.fromRGB(120, 90, 60), { Material = Enum.Material.Wood })
 	hp("KitchenTableLeg", Vector3.new(0.4, 2.7, 0.4), 19, 1.35, 8, Color3.fromRGB(90, 70, 50), no)
 	-- SCUTTLER: something in the walls behind the vent; a trap in front of it.
@@ -4636,15 +5021,16 @@ end
 -- nobody can jump over the fences and out of the map.
 local function buildBounds(root)
 	local f = folder(root, "Bounds")
-	local H, R, n = 80, Layout.BoundRadius, 48
-	local len = 2 * R * math.sin(math.pi / n) + 1
+	local H, R, n = 80, Layout.BoundRadius, 64
 	for k = 0, n - 1 do
 		local deg = (k + 0.5) * 360 / n
+		local len = (Layout.RingPos((k + 1) * 360 / n, R) - Layout.RingPos(k * 360 / n, R)).Magnitude + 1
 		local pos = Layout.RingPos(deg, R, H / 2)
 		part(f, "Wall", Vector3.new(len, H, 1), CFrame.lookAt(pos, pos + Layout.RingOutward(deg)), Color3.new(0, 0, 0), { Transparency = 1, CastShadow = false, CanTouch = false })
 	end
 	local c = Layout.RingCenterXZ
-	part(f, "Ceiling", Vector3.new(2 * R + 4, 1, 2 * R + 4), P(c.X, H, c.Y), Color3.new(0, 0, 0), { Transparency = 1, CastShadow = false, CanTouch = false })
+	local span = 2 * (Layout.SquareHalf + R - Layout.RingRadius) + 10
+	part(f, "Ceiling", Vector3.new(span, 1, span), P(c.X, H, c.Y), Color3.new(0, 0, 0), { Transparency = 1, CastShadow = false, CanTouch = false })
 end
 
 -- What lies beyond the bounds: no grid tiles, no void. The template baseplate (if the
@@ -4674,10 +5060,10 @@ local function buildBackdrop(root)
 	end
 	local greens = { Color3.fromRGB(16, 26, 18), Color3.fromRGB(20, 32, 20), Color3.fromRGB(14, 22, 16), Color3.fromRGB(24, 34, 22) }
 	-- Closed belt of forest just outside the walls: undergrowth pieces + crowns.
-	local R0, nSeg = Layout.BoundRadius + 6, 40
-	local segLen = 2 * (R0 + 4) * math.sin(math.pi / nSeg) + 6
+	local R0, nSeg = Layout.BoundRadius + 6, 56
 	for k = 0, nSeg - 1 do
 		local deg = (k + 0.5) * 360 / nSeg
+		local segLen = (Layout.RingPos((k + 1) * 360 / nSeg, R0 + 4) - Layout.RingPos(k * 360 / nSeg, R0 + 4)).Magnitude + 6
 		local pos = Layout.RingPos(deg, R0 + 4, 4.5)
 		part(f, "Undergrowth", Vector3.new(segLen, 9, 8), CFrame.lookAt(pos, pos + Layout.RingOutward(deg)), greens[3], with({ Material = Enum.Material.Grass }))
 	end
@@ -7555,7 +7941,9 @@ end
 -- "THAT NIGHT…": fade out, look at the quarantine window where the secured finds now
 -- show their true form, then (if anything was compacted) at the torn-open truck.
 -- The server holds the report back (Phase "Night") until this is over.
+local cinematic = false -- a scripted shot owns the camera (the cab camera keeps out)
 local function nightCinematic(data)
+	cinematic = true
 	local cam = workspace.CurrentCamera
 	TweenService:Create(fade, TweenInfo.new(0.6), { BackgroundTransparency = 0 }):Play()
 	title.Text = if data.WakeHome then "EVERYTHING GOES BLACK" else "THAT NIGHT…"
@@ -7577,7 +7965,9 @@ local function nightCinematic(data)
 	if (data.Escaped or 0) > 0 then
 		TweenService:Create(fade, TweenInfo.new(0.25), { BackgroundTransparency = 0 }):Play()
 		task.wait(0.3)
-		local bay = Layout.TruckAtBay
+		local tw = workspace:FindFirstChild("GarbageManWorld")
+		local tm = tw and tw:FindFirstChild("Truck")
+		local bay = if tm and tm:IsA("Model") then tm:GetPivot() else Layout.TruckAtBay
 		cam.CFrame = CFrame.lookAt((bay * CFrame.new(6, 6.5, 24)).Position, (bay * CFrame.new(0, 3.5, 10)).Position)
 		TweenService:Create(fade, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
 		play2D(Sounds.Corrupt, 0.7)
@@ -7602,6 +7992,7 @@ local function nightCinematic(data)
 	TweenService:Create(fade, TweenInfo.new(0.4), { BackgroundTransparency = 0 }):Play()
 	task.wait(0.45)
 	cam.CameraType = Enum.CameraType.Custom
+	cinematic = false
 	TweenService:Create(fade, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()
 end
 
@@ -7623,6 +8014,7 @@ end
 -- Not countered: lights out, then each true form lunges at the camera on the dark
 -- stage below the house. Timed to the server (0.6 s + 1.7 s per scare).
 local function homeScare(data)
+	cinematic = true
 	local cam = workspace.CurrentCamera
 	homePanel.Visible = false
 	TweenService:Create(fade, TweenInfo.new(0.5), { BackgroundTransparency = 0 }):Play()
@@ -7685,6 +8077,7 @@ local function homeMorning(data)
 	task.wait(2.8)
 	fadeText(title, 1, 0.3)
 	cam.CameraType = Enum.CameraType.Custom
+	cinematic = false
 end
 
 -- The packer blade slams down over the hopper mouth and rises again (local animation).
@@ -7701,6 +8094,104 @@ local function slamBlade(hopper: Instance?)
 	t1.Completed:Once(function()
 		task.wait(0.25)
 		TweenService:Create(blade, TweenInfo.new(0.8, Enum.EasingStyle.Sine), { CFrame = up }):Play()
+	end)
+end
+
+-- Unloading at the tipping edge: the tailgate (hopper, blade, rear lights) swings up on
+-- its top hinge, the load slides out and tumbles onto the heap behind the truck, the
+-- tailgate shuts again. The server draws the grown heap when the bags have landed.
+local TAILGATE_SKIP = { Wheel = true, Box = true, Locker = true, LockerR = true, LockerDoor = true, LockerRDoor = true }
+local function unloadScene(data)
+	local hopper = data.Part :: BasePart?
+	local truck = hopper and hopper.Parent
+	if not truck or not truck:IsA("Model") then
+		return
+	end
+	local pivot = truck:GetPivot()
+	local hinge = pivot * CFrame.new(0, 8.9, 9)
+	local gate = {}
+	for _, d in truck:GetChildren() do
+		if d:IsA("BasePart") and not TAILGATE_SKIP[d.Name] and pivot:PointToObjectSpace(d.Position).Z > 8.95 then
+			table.insert(gate, { Part = d, Rel = hinge:ToObjectSpace(d.CFrame), Home = d.CFrame })
+		end
+	end
+	local value = Instance.new("NumberValue")
+	value.Changed:Connect(function(a)
+		local h = hinge * CFrame.Angles(-math.rad(78) * a, 0, 0)
+		for _, e in gate do
+			e.Part.CFrame = h * e.Rel
+		end
+	end)
+	playAt(hopper, Sounds.Compact, 0.8, 1.4)
+	TweenService:Create(value, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Value = 1 }):Play()
+	-- The load: bags slide out of the mouth and arc onto their places on the heap.
+	local mouth = (pivot * CFrame.new(0, 4.2, 11.5)).Position
+	local flying = {}
+	for k, target in data.Targets or {} do
+		task.delay(0.8 + k * 0.1, function()
+			local bag = Instance.new("Part")
+			bag.Name = "FlyingBag"
+			bag.Shape = Enum.PartType.Ball
+			bag.Size = Vector3.new(2.3, 1.7, 2.1)
+			bag.Color = Color3.fromRGB(18 + (k % 3) * 8, 18 + (k % 2) * 8, 20)
+			bag.Material = Enum.Material.Plastic
+			bag.Anchored, bag.CanCollide, bag.CanQuery, bag.CanTouch = true, false, false, false
+			bag.CFrame = CFrame.new(mouth)
+			bag.Parent = workspace
+			table.insert(flying, bag)
+			local t = Instance.new("NumberValue")
+			local from, to = mouth, (target :: CFrame).Position
+			t.Changed:Connect(function(a)
+				local pos = from:Lerp(to, a) + Vector3.new(0, math.sin(a * math.pi) * 3.5, 0)
+				bag.CFrame = CFrame.new(pos) * CFrame.Angles(a * 4, k, a * 3)
+			end)
+			local tw = TweenService:Create(t, TweenInfo.new(0.75, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Value = 1 })
+			tw:Play()
+			tw.Completed:Once(function()
+				t:Destroy()
+				if k % 3 == 1 then
+					playAt(hopper, Sounds.BagRustle, 0.5, 1.2)
+				end
+			end)
+		end)
+	end
+	-- Dust where the load comes down.
+	task.delay(1.4, function()
+		local first = (data.Targets or {})[1]
+		if not first then
+			return
+		end
+		local puff = Instance.new("Part")
+		puff.Name = "Dust"
+		puff.Shape = Enum.PartType.Ball
+		puff.Size = Vector3.new(3, 3, 3)
+		puff.Color = Color3.fromRGB(110, 100, 86)
+		puff.Material = Enum.Material.SmoothPlastic
+		puff.Transparency = 0.45
+		puff.Anchored, puff.CanCollide, puff.CanQuery, puff.CanTouch, puff.CastShadow = true, false, false, false, false
+		puff.CFrame = CFrame.new((first :: CFrame).Position + Vector3.new(0, 1, 0))
+		puff.Parent = workspace
+		TweenService:Create(puff, TweenInfo.new(2, Enum.EasingStyle.Quad), { Size = Vector3.new(14, 7, 14), Transparency = 1 }):Play()
+		task.delay(2.1, function()
+			puff:Destroy()
+		end)
+	end)
+	task.delay(2.5, function()
+		playAt(hopper, Sounds.Compact, 0.5, 0.9)
+		local close = TweenService:Create(value, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Value = 0 })
+		close:Play()
+		close.Completed:Once(function()
+			for _, e in gate do
+				e.Part.CFrame = e.Home
+			end
+			value:Destroy()
+		end)
+	end)
+	-- The server shows the grown heap now; the flying stand-ins go.
+	task.delay(3.5, function()
+		for _, b in flying do
+			b:Destroy()
+		end
 	end)
 end
 
@@ -7750,11 +8241,7 @@ FxEvent.OnClientEvent:Connect(function(data)
 	if kind == "Night" then
 		task.spawn(nightCinematic, data)
 	elseif kind == "Unload" then
-		playAt(data.Part, Sounds.Compact, 0.8, 2)
-		task.delay(0.35, function()
-			playAt(data.Part, Sounds.BagRustle, 0.7, 1.5)
-		end)
-		slamBlade(data.Part)
+		task.spawn(unloadScene, data)
 		local parts = {}
 		for label, count in data.Kinds or {} do
 			table.insert(parts, string.format("%d× %s", count, label))
@@ -7962,7 +8449,8 @@ task.spawn(function()
 		local char = player.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
 		local head = char and char:FindFirstChild("Head")
-		local lamp = head and head:FindFirstChild("Torch")
+		local fl = char and char:FindFirstChild("Flashlight")
+		local lamp = fl and fl:FindFirstChild("Torch", true)
 		if root and lamp then
 			local cold = false
 			for _, b in CollectionService:GetTagged("GM_Cold") do
@@ -7972,14 +8460,14 @@ task.spawn(function()
 				end
 			end
 			if cold then
-				lamp.Brightness = if math.random() < 0.35 then 0.05 else 2.4
+				lamp.Brightness = if math.random() < 0.35 then 0.05 else 6
 				if os.clock() - lastCold > 9 then
 					lastCold = os.clock()
 					play2D(Sounds.Cold, 0.5)
 					subtitle("[Your breath fogs. The torch stutters.]", 3)
 				end
 			else
-				lamp.Brightness = 2.4
+				lamp.Brightness = 6
 			end
 		end
 	end
@@ -8153,21 +8641,149 @@ RunService.Stepped:Connect(function()
 					joint.Transform = rot * joint.Transform
 				end
 			end
+		elseif char and p:GetAttribute("GM_Torch") then
+			-- Torch on: the right arm holds the flashlight out in front, held still (the walk
+			-- animation no longer swings it). The beam follows the view, ~10° below it so the
+			-- path in front is lit; the partner's points down the road.
+			local pitch = math.rad(-16)
+			if p == player then
+				local look = math.asin(math.clamp(workspace.CurrentCamera.CFrame.LookVector.Y, -0.95, 0.95))
+				pitch = math.clamp(look - math.rad(10), math.rad(-70), math.rad(45))
+			end
+			local angle = math.rad(90) + pitch
+			for k = 1, 3, 2 do
+				local j = CARRY_ARMS[k]
+				local holder = char:FindFirstChild(j[1])
+				local joint = holder and holder:FindFirstChild(j[2])
+				if joint and (joint:IsA("Motor6D") or joint:IsA("AnimationConstraint")) then
+					joint.Transform = if j[3] == 1 then CFrame.Angles(angle, 0, 0) else CFrame.Angles(0, 0, angle)
+				end
+			end
+			for _, jn in { { "RightLowerArm", "RightElbow" }, { "RightHand", "RightWrist" } } do
+				local holder = char:FindFirstChild(jn[1])
+				local joint = holder and holder:FindFirstChild(jn[2])
+				if joint and joint:IsA("Motor6D") then
+					joint.Transform = CFrame.identity
+				end
+			end
+			local fl = char:FindFirstChild("Flashlight")
+			local emit = fl and fl:FindFirstChild("Emitter")
+			local aim = emit and emit:FindFirstChild("TorchAim")
+			if aim and aim:IsA("Motor6D") then
+				aim.Transform = CFrame.Angles(pitch, 0, 0)
+			end
 		end
 	end
 end)
 
 -- Cab view. Whoever plays in first person stays in it and looks out through the
--- windshield; whoever plays in third person gets a wide view from behind the truck.
--- Leaving the cab gives the old zoom back. The roof beacon flashes while the engine runs.
+-- windshield. Whoever plays in third person gets our own chase camera behind the truck:
+-- the default camera would pop into the head, because the (anchored) cab roof and walls
+-- block its view. Right mouse / touch drag / right stick orbits, the wheel zooms, and
+-- after a moment without input the view swings back behind the truck.
+-- The roof beacon flashes while the engine runs.
 local origMaxZoom, origMinZoom = player.CameraMaxZoomDistance, player.CameraMinZoomDistance
 local inCab = false
 local cabFirstPerson = false
-local CAB_ZOOM_MIN, CAB_ZOOM_MAX = 28, 55
+local wasFirstPerson = false
+local footZoom = 12.5 -- camera distance on foot, given back after the cab
+local CHASE_MIN, CHASE_MAX = 16, 60
+local chase = { On = false, Seat = nil :: BasePart?, Yaw = 0, Pitch = math.rad(20), Dist = 34, Heading = nil :: Vector3?, LastInput = 0, Dragging = false }
 
--- Turn the camera to look along the seat (the truck's nose) for a few frames, so the
+local function chaseInput(dx: number, dy: number)
+	chase.Yaw -= dx
+	chase.Pitch = math.clamp(chase.Pitch + dy, math.rad(4), math.rad(60))
+	chase.LastInput = os.clock()
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if chase.On and not processed and input.UserInputType == Enum.UserInputType.MouseButton2 then
+		chase.Dragging = true
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton2 and chase.Dragging then
+		chase.Dragging = false
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
+end)
+UserInputService.InputChanged:Connect(function(input, processed)
+	if not chase.On then
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.MouseWheel and not processed then
+		chase.Dist = math.clamp(chase.Dist - input.Position.Z * 4, CHASE_MIN, CHASE_MAX)
+	elseif input.UserInputType == Enum.UserInputType.MouseMovement and chase.Dragging then
+		chaseInput(input.Delta.X * 0.006, input.Delta.Y * 0.006)
+	elseif input.UserInputType == Enum.UserInputType.Touch and not processed then
+		chaseInput(input.Delta.X * 0.008, input.Delta.Y * 0.008)
+	end
+end)
+
+local function chaseStart(seat: BasePart)
+	chase.On, chase.Seat = true, seat
+	chase.Yaw, chase.Heading, chase.LastInput = 0, nil, 0
+	workspace.CurrentCamera.CameraType = Enum.CameraType.Scriptable
+end
+
+local function chaseStop()
+	if not chase.On then
+		return
+	end
+	chase.On, chase.Seat = false, nil
+	if chase.Dragging then
+		chase.Dragging = false
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
+	if not cinematic then
+		workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+	end
+end
+
+local chaseRay = RaycastParams.new()
+chaseRay.FilterType = Enum.RaycastFilterType.Exclude
+chaseRay.RespectCanCollide = true
+RunService:BindToRenderStep("GM_CabChase", Enum.RenderPriority.Camera.Value + 1, function(dt)
+	local seat = chase.Seat
+	if not chase.On or cinematic or not seat or not seat.Parent then
+		return
+	end
+	local cam = workspace.CurrentCamera
+	if cam.CameraType ~= Enum.CameraType.Scriptable then
+		cam.CameraType = Enum.CameraType.Scriptable
+	end
+	-- Gamepad right stick
+	for _, st in UserInputService:GetGamepadState(Enum.UserInputType.Gamepad1) do
+		if st.KeyCode == Enum.KeyCode.Thumbstick2 and st.Position.Magnitude > 0.2 then
+			chaseInput(st.Position.X * dt * 2.5, -st.Position.Y * dt * 2)
+		end
+	end
+	-- Swing back behind the truck after 2.5 s without input.
+	if not chase.Dragging and os.clock() - chase.LastInput > 2.5 then
+		chase.Yaw *= math.exp(-dt * 1.5)
+	end
+	local fwd = seat.CFrame.LookVector * Vector3.new(1, 0, 1)
+	fwd = if fwd.Magnitude > 1e-3 then fwd.Unit else Vector3.new(0, 0, -1)
+	chase.Heading = if chase.Heading then chase.Heading:Lerp(fwd, math.min(1, dt * 4)).Unit else fwd
+	local dir = CFrame.fromAxisAngle(Vector3.yAxis, chase.Yaw):VectorToWorldSpace(chase.Heading)
+	local truck = seat.Parent
+	local focus = seat.Position + Vector3.new(0, 4, 0)
+	local back = -dir * math.cos(chase.Pitch) + Vector3.yAxis * math.sin(chase.Pitch)
+	local dist = chase.Dist
+	-- Stop short of houses and trees between truck and camera (the truck itself is ignored).
+	chaseRay.FilterDescendantsInstances = { truck :: Instance, player.Character :: Instance }
+	local hit = workspace:Raycast(focus, back * dist, chaseRay)
+	if hit then
+		dist = math.max(4, hit.Distance - 1)
+	end
+	cam.CFrame = CFrame.lookAt(focus + back * dist, focus + dir * 8)
+	cam.Focus = CFrame.new(focus)
+end)
+
+-- First person: look along the seat (the truck's nose) for a few frames, so the
 -- seating itself does not leave the view pointing sideways.
-local function faceForward(seat: BasePart, firstPerson: boolean)
+local function faceForward(seat: BasePart)
 	task.spawn(function()
 		for _ = 1, 6 do
 			RunService.RenderStepped:Wait()
@@ -8176,15 +8792,7 @@ local function faceForward(seat: BasePart, firstPerson: boolean)
 			if not cam or not head or not seat.Parent then
 				return
 			end
-			local fwd = seat.CFrame.LookVector
-			if firstPerson then
-				cam.CFrame = CFrame.lookAt(head.Position, head.Position + fwd)
-			else
-				local dist = (cam.CFrame.Position - cam.Focus.Position).Magnitude
-				dist = math.clamp(dist, CAB_ZOOM_MIN, CAB_ZOOM_MAX)
-				local eye = head.Position - fwd * dist * 0.94 + Vector3.new(0, dist * 0.34, 0)
-				cam.CFrame = CFrame.lookAt(eye, head.Position + fwd * 6)
-			end
+			cam.CFrame = CFrame.lookAt(head.Position, head.Position + seat.CFrame.LookVector)
 		end
 	end)
 end
@@ -8199,30 +8807,42 @@ RunService.Heartbeat:Connect(function()
 	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 	local seat = hum and hum.SeatPart
 	local seated = seat ~= nil and (seat.Name == "DriverSeat" or seat.Name == "PassengerSeat")
+	if not seated and not inCab and not cinematic then
+		local cam = workspace.CurrentCamera
+		local head = player.Character and player.Character:FindFirstChild("Head") :: BasePart?
+		if cam and head and cam.CameraType == Enum.CameraType.Custom then
+			local d = (cam.CFrame.Position - head.Position).Magnitude
+			wasFirstPerson = d < 2
+			if not wasFirstPerson then
+				footZoom = d
+			end
+		end
+	end
 	if seated ~= inCab then
 		inCab = seated
-		local cam = workspace.CurrentCamera
 		if seated then
 			blink(0.1)
-			-- Was the player in first person just before getting in?
-			local head = player.Character and player.Character:FindFirstChild("Head") :: BasePart?
-			cabFirstPerson = head ~= nil and cam ~= nil and (cam.CFrame.Position - head.Position).Magnitude < 2
+			-- Was the player in first person just before getting in? (Measured while still on
+			-- foot: once seated, the cab roof may already have pushed the camera into the head.)
+			cabFirstPerson = wasFirstPerson
 			if cabFirstPerson then
 				player.CameraMaxZoomDistance = 0.5
+				faceForward(seat :: BasePart)
 			else
-				player.CameraMaxZoomDistance = math.max(CAB_ZOOM_MAX, origMaxZoom)
-				player.CameraMinZoomDistance = CAB_ZOOM_MIN
+				chaseStart(seat :: BasePart)
 			end
-			faceForward(seat :: BasePart, cabFirstPerson)
 		else
-			player.CameraMinZoomDistance = origMinZoom
+			local wasChase = chase.On
+			chaseStop()
 			player.CameraMaxZoomDistance = origMaxZoom
-			if not cabFirstPerson then
-				-- Pull the camera back in from the wide truck view, then free the zoom again.
-				player.CameraMaxZoomDistance = math.min(12, origMaxZoom)
-				task.delay(0.25, function()
+			player.CameraMinZoomDistance = origMinZoom
+			if wasChase then
+				-- The default camera may have collapsed under the cab roof meanwhile: push it back
+				-- out to the on-foot distance for a moment, then free the zoom again.
+				player.CameraMinZoomDistance = math.clamp(footZoom, origMinZoom, origMaxZoom)
+				task.delay(0.3, function()
 					if not inCab then
-						player.CameraMaxZoomDistance = origMaxZoom
+						player.CameraMinZoomDistance = origMinZoom
 					end
 				end)
 			end

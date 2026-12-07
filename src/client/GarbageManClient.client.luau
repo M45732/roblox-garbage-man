@@ -1058,7 +1058,9 @@ local function nightCinematic(data)
 	if (data.Escaped or 0) > 0 then
 		TweenService:Create(fade, TweenInfo.new(0.25), { BackgroundTransparency = 0 }):Play()
 		task.wait(0.3)
-		local bay = Layout.TruckAtBay
+		local tw = workspace:FindFirstChild("GarbageManWorld")
+		local tm = tw and tw:FindFirstChild("Truck")
+		local bay = if tm and tm:IsA("Model") then tm:GetPivot() else Layout.TruckAtBay
 		cam.CFrame = CFrame.lookAt((bay * CFrame.new(6, 6.5, 24)).Position, (bay * CFrame.new(0, 3.5, 10)).Position)
 		TweenService:Create(fade, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
 		play2D(Sounds.Corrupt, 0.7)
@@ -1188,6 +1190,104 @@ local function slamBlade(hopper: Instance?)
 	end)
 end
 
+-- Unloading at the tipping edge: the tailgate (hopper, blade, rear lights) swings up on
+-- its top hinge, the load slides out and tumbles onto the heap behind the truck, the
+-- tailgate shuts again. The server draws the grown heap when the bags have landed.
+local TAILGATE_SKIP = { Wheel = true, Box = true, Locker = true, LockerR = true, LockerDoor = true, LockerRDoor = true }
+local function unloadScene(data)
+	local hopper = data.Part :: BasePart?
+	local truck = hopper and hopper.Parent
+	if not truck or not truck:IsA("Model") then
+		return
+	end
+	local pivot = truck:GetPivot()
+	local hinge = pivot * CFrame.new(0, 8.9, 9)
+	local gate = {}
+	for _, d in truck:GetChildren() do
+		if d:IsA("BasePart") and not TAILGATE_SKIP[d.Name] and pivot:PointToObjectSpace(d.Position).Z > 8.95 then
+			table.insert(gate, { Part = d, Rel = hinge:ToObjectSpace(d.CFrame), Home = d.CFrame })
+		end
+	end
+	local value = Instance.new("NumberValue")
+	value.Changed:Connect(function(a)
+		local h = hinge * CFrame.Angles(-math.rad(78) * a, 0, 0)
+		for _, e in gate do
+			e.Part.CFrame = h * e.Rel
+		end
+	end)
+	playAt(hopper, Sounds.Compact, 0.8, 1.4)
+	TweenService:Create(value, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Value = 1 }):Play()
+	-- The load: bags slide out of the mouth and arc onto their places on the heap.
+	local mouth = (pivot * CFrame.new(0, 4.2, 11.5)).Position
+	local flying = {}
+	for k, target in data.Targets or {} do
+		task.delay(0.8 + k * 0.1, function()
+			local bag = Instance.new("Part")
+			bag.Name = "FlyingBag"
+			bag.Shape = Enum.PartType.Ball
+			bag.Size = Vector3.new(2.3, 1.7, 2.1)
+			bag.Color = Color3.fromRGB(18 + (k % 3) * 8, 18 + (k % 2) * 8, 20)
+			bag.Material = Enum.Material.Plastic
+			bag.Anchored, bag.CanCollide, bag.CanQuery, bag.CanTouch = true, false, false, false
+			bag.CFrame = CFrame.new(mouth)
+			bag.Parent = workspace
+			table.insert(flying, bag)
+			local t = Instance.new("NumberValue")
+			local from, to = mouth, (target :: CFrame).Position
+			t.Changed:Connect(function(a)
+				local pos = from:Lerp(to, a) + Vector3.new(0, math.sin(a * math.pi) * 3.5, 0)
+				bag.CFrame = CFrame.new(pos) * CFrame.Angles(a * 4, k, a * 3)
+			end)
+			local tw = TweenService:Create(t, TweenInfo.new(0.75, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Value = 1 })
+			tw:Play()
+			tw.Completed:Once(function()
+				t:Destroy()
+				if k % 3 == 1 then
+					playAt(hopper, Sounds.BagRustle, 0.5, 1.2)
+				end
+			end)
+		end)
+	end
+	-- Dust where the load comes down.
+	task.delay(1.4, function()
+		local first = (data.Targets or {})[1]
+		if not first then
+			return
+		end
+		local puff = Instance.new("Part")
+		puff.Name = "Dust"
+		puff.Shape = Enum.PartType.Ball
+		puff.Size = Vector3.new(3, 3, 3)
+		puff.Color = Color3.fromRGB(110, 100, 86)
+		puff.Material = Enum.Material.SmoothPlastic
+		puff.Transparency = 0.45
+		puff.Anchored, puff.CanCollide, puff.CanQuery, puff.CanTouch, puff.CastShadow = true, false, false, false, false
+		puff.CFrame = CFrame.new((first :: CFrame).Position + Vector3.new(0, 1, 0))
+		puff.Parent = workspace
+		TweenService:Create(puff, TweenInfo.new(2, Enum.EasingStyle.Quad), { Size = Vector3.new(14, 7, 14), Transparency = 1 }):Play()
+		task.delay(2.1, function()
+			puff:Destroy()
+		end)
+	end)
+	task.delay(2.5, function()
+		playAt(hopper, Sounds.Compact, 0.5, 0.9)
+		local close = TweenService:Create(value, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Value = 0 })
+		close:Play()
+		close.Completed:Once(function()
+			for _, e in gate do
+				e.Part.CFrame = e.Home
+			end
+			value:Destroy()
+		end)
+	end)
+	-- The server shows the grown heap now; the flying stand-ins go.
+	task.delay(3.5, function()
+		for _, b in flying do
+			b:Destroy()
+		end
+	end)
+end
+
 -- A quarantine locker's door swings open on its front hinge, then shuts.
 local function swingLockerDoor(locker: Instance?)
 	local truck = locker and locker.Parent
@@ -1234,11 +1334,7 @@ FxEvent.OnClientEvent:Connect(function(data)
 	if kind == "Night" then
 		task.spawn(nightCinematic, data)
 	elseif kind == "Unload" then
-		playAt(data.Part, Sounds.Compact, 0.8, 2)
-		task.delay(0.35, function()
-			playAt(data.Part, Sounds.BagRustle, 0.7, 1.5)
-		end)
-		slamBlade(data.Part)
+		task.spawn(unloadScene, data)
 		local parts = {}
 		for label, count in data.Kinds or {} do
 			table.insert(parts, string.format("%d× %s", count, label))

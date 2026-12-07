@@ -69,3 +69,14 @@ Festgehaltene Entscheidungen, neueste unten. Was hier steht, gilt, bis es ausdr�
 | Z6 | Uhren als Anomalie-Hinweis: später, Form noch offen. |
 
 Details: [ZEITABLAUF.md](ZEITABLAUF.md). Noch nicht gebaut.
+
+## Straßenquadrat und Abladen (07.12.2026)
+
+| # | Entscheidung |
+|---|---|
+| Q1 | Die Ringstraße wird zum **Quadrat mit abgerundeten Ecken** (ersetzt R-Geometrie; R3–R9 gelten sinngemäß weiter). |
+| Q2 | **Spielplatz und Hochhaus sind echte Stopps** (Stopp 2 und 9): 12 Stopps pro Tag. Am Spielplatz stehen Mülleimer. |
+| Q3 | Der Weg zu den Häusern ist länger (Vorgarten ~37 statt ~27 Studs). |
+| Q4 | **Neues Abladen:** Rundkurs im Depot mit einer weiten Kehre und nur einem kurzen geraden Rückwärtsstück an die Kippkante; Heckklappe schwenkt hoch, Säcke fliegen auf den Berg; danach rollt der Truck vorwärts auf seinen Stellplatz (Nase zum Tor). Abladen geht nur an der Kippkante. |
+| Q5 | Der Müllberg **wächst mit jedem Sack** (Kuppel aus der Gesamtzahl, neueste Säcke obenauf). **Kein Bulldozer.** |
+

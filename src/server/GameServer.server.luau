@@ -146,25 +146,51 @@ local function addToLoad(entry)
 	end
 end
 
--- Show the heap's piles up to the current stage and write the tally board.
+-- Draw the heap for the run's bag count: a dome of trash (Layout.HeapShape) with the
+-- newest bags on its surface, and write the tally boards.
+local HEAP_VISIBLE_BAGS = 70
 local function showHeap()
 	local f = world.Folder:FindFirstChild("Heap")
 	if not f then
 		return
 	end
-	for _, d in f:GetDescendants() do
-		local st = d:IsA("BasePart") and d:GetAttribute("HeapStage")
-		if st then
-			local on = st <= heap.Stage
-			d.Transparency = if on then (d:GetAttribute("ShowT") or 0) else 1
-			d.CanCollide = on
+	local n = heap.Bags
+	local core = f:FindFirstChild("HeapCore") :: BasePart?
+	if core then
+		if n > 0 then
+			local c, r, h = Layout.HeapShape(n)
+			core.Size = Vector3.new(2 * r, 2 * h, 2 * r)
+			core.CFrame = CFrame.new(c)
+			core.Transparency = 0
+			core.CanCollide = true
+		else
+			core.Transparency = 1
+			core.CanCollide = false
 		end
 	end
-	local board = f:FindFirstChild("HeapBoard")
-	local label = board and board:FindFirstChild("Label", true)
-	if label and label:IsA("TextLabel") then
-		label.Text = string.format("HEAP: %d BAG%s", heap.Bags, if heap.Bags == 1 then "" else "S")
+	local bags = f:FindFirstChild("Bags")
+	if bags then
+		bags:ClearAllChildren()
+		for k = math.max(1, n - HEAP_VISIBLE_BAGS + 1), n do
+			WorldBuilder.HeapBag(bags, k, Layout.HeapBagCF(k, n))
+		end
 	end
+	for _, board in f:GetChildren() do
+		local label = board.Name == "HeapBoard" and board:FindFirstChild("Label", true)
+		if label and label:IsA("TextLabel") then
+			label.Text = string.format("HEAP: %d BAG%s", n, if n == 1 then "" else "S")
+		end
+	end
+end
+
+-- The truck stands at the tipping edge (only there can it be unloaded).
+local function truckAtTip(): boolean
+	return (world.Truck:GetPivot().Position - Layout.TruckAtTip.Position).Magnitude < 2
+end
+-- Where the truck spends the night / starts the day: at the tipping edge while it is
+-- still loaded (unload before the shift), otherwise in its parking spot.
+local function truckRestCF(): CFrame
+	return if load.Bags > 0 then Layout.TruckAtTip else Layout.TruckAtBay
 end
 HomeNight.Setup(world.Home)
 HomeNight.Reset(true)
@@ -178,6 +204,7 @@ end
 
 local NIGHT_SECONDS = 8 -- the "THAT NIGHT…" sequence between clock-out and the report
 local BREAKOUT_SECONDS = 3.5 -- extra time when something broke out of the compactor
+local UNLOAD_SECONDS = 3.4 -- tailgate up and the load out (client animation), then the heap grows
 
 -- Where yesterday's escaped anomalies stand and watch the route (no chasing: they
 -- vanish when you get close). Base frames on the ground, LookVector = where they face.
@@ -186,7 +213,7 @@ local function escapeSpot(deg: number): CFrame
 	local p = Layout.RingPos(deg, Layout.RingRadius - Layout.RoadHalf - Layout.WalkWidth - 4)
 	return CFrame.lookAt(p, p + Layout.RingOutward(deg))
 end
-local ESCAPE_SPOTS = { escapeSpot(150), escapeSpot(250), escapeSpot(330) }
+local ESCAPE_SPOTS = { escapeSpot(150), escapeSpot(225), escapeSpot(330) }
 
 -- Totals over every day of this run (a replayed day counts once, with its latest result).
 local function runSummary()
@@ -276,7 +303,7 @@ local function snapshot()
 		Phase = state.Phase,
 		StopIndex = state.StopIndex,
 		StopCount = state:StopCount(),
-		Address = if stop then stop.Number .. " " .. dayCfg.Street else nil,
+		Address = if stop then DayConfig.Address(stop, dayCfg.Street) else nil,
 		Coach = if stop and state.Phase == "AtStop" then stop.Coach else nil,
 		Target = state.Target,
 		PickedUp = state.PickedUp[state.StopIndex] == true,
@@ -367,7 +394,7 @@ local function refreshPrompts()
 	local holding = next(carrying) ~= nil
 	world.CabPrompt.Enabled = not busy and not holding and not anyDown() and ((phase == "Depot" and repairDue <= 0) or (phase == "AtStop" and decided))
 	repairPrompt.Enabled = phase == "Depot" and repairDue > 0
-	unloadPrompt.Enabled = not busy and not holding and (phase == "Return" or phase == "Depot") and load.Bags > 0
+	unloadPrompt.Enabled = not busy and not holding and (phase == "Return" or phase == "Depot") and load.Bags > 0 and truckAtTip()
 	unloadPrompt.ObjectText = string.format("%d bag%s onto the heap", load.Bags, if load.Bags == 1 then "" else "s")
 	repairPrompt.ObjectText = string.format("Torn open overnight — $%d", repairDue)
 	world.CabPrompt.ActionText = if phase == "Depot" then "Start route" elseif i >= count then "Return to depot" else "Drive to next stop"
@@ -645,7 +672,7 @@ end
 local function spawnBreakout()
 	local f = Instance.new("Folder")
 	f.Name = "Breakout"
-	local bay = Layout.TruckAtBay
+	local bay = world.Truck:GetPivot()
 	local function bp(name, size, cf, color, props)
 		local p = Instance.new("Part")
 		p.Name = name
@@ -917,6 +944,7 @@ local function settleExtras(result)
 				Extra = true,
 				Address = if string.match(ex.Cfg.Spot, "^tower")
 					then "Hollow Towers, floor " .. string.sub(ex.Cfg.Spot, 6)
+					elseif ex.Cfg.Spot == "litter" then "Playground, second litter bin"
 					else ex.Number .. " " .. dayCfg.Street .. (if ex.Cfg.Spot == "alley" then " (back)" else " (yard)"),
 				Label = entry.Label,
 				Anomaly = entry.Anomaly,
@@ -1128,12 +1156,13 @@ local function finishDay(result, wakeHome: boolean)
 	state.Phase = "Night" -- TourState knows Complete; the server holds it back for the night
 	result.RepairTomorrow = if DayConfig.Days[state.Day + 1] then repairCost(escaped) else 0
 	DepotPresenter.ShowQuarantine(secured, true)
-	-- Overnight the truck is turned round at the bay (it came in nose-first); whatever
-	-- broke out leaves the compactor torn open. Done just after the screen goes dark.
+	-- Overnight the truck stays at the tipping edge if it is still loaded, otherwise in
+	-- its parking spot; whatever broke out leaves the compactor torn open. Done just
+	-- after the screen goes dark.
 	local nightRun = runId
 	task.delay(1, function()
 		if runId == nightRun then
-			truck:PivotTo(Layout.TruckAtBay)
+			truck:PivotTo(truckRestCF())
 			if #escaped > 0 then
 				spawnBreakout()
 			end
@@ -1296,6 +1325,9 @@ function Actions.Unload(player: Player)
 	if busy or not state or (state.Phase ~= "Return" and state.Phase ~= "Depot") then
 		return rejected("Unload", "phase")
 	end
+	if not truckAtTip() then
+		return rejected("Unload", "not at the tipping edge")
+	end
 	if not near(player, world.Hopper, 13) then
 		return rejected("Unload", "too far from the compactor")
 	end
@@ -1304,6 +1336,7 @@ function Actions.Unload(player: Player)
 		return rejected("Unload", "empty")
 	end
 	local n, kinds = load.Bags, load.Kinds
+	local before = heap.Bags
 	heap.Bags += n
 	heap.Stage = math.min(WorldBuilder.HeapStages, heap.Stage + 1)
 	unloadedToday.Bags += n
@@ -1312,10 +1345,43 @@ function Actions.Unload(player: Player)
 	end
 	load.Bags = 0
 	load.Kinds = {}
-	showHeap()
-	fx("Unload", { Part = world.Hopper, Bags = n, Kinds = kinds, Stuck = load.Stuck, Heap = heap.Bags, By = player.DisplayName })
+	-- Where the new bags land (the client throws them there); at most 16 fly visibly.
+	local targets = {}
+	for k = before + 1, heap.Bags do
+		table.insert(targets, Layout.HeapBagCF(k, heap.Bags))
+	end
+	while #targets > 16 do
+		table.remove(targets, 1)
+	end
+	busy = true
 	refreshPrompts()
+	fx("Unload", { Part = world.Hopper, Bags = n, Kinds = kinds, Stuck = load.Stuck, Heap = heap.Bags, By = player.DisplayName, Targets = targets })
 	broadcast()
+	-- The tailgate lifts, the load slides out (client animation), the heap grows, the
+	-- tailgate shuts and the truck rolls forward into its parking spot.
+	local myRun = runId
+	task.delay(UNLOAD_SECONDS, function()
+		if runId ~= myRun then
+			return
+		end
+		showHeap()
+		task.wait(1.6)
+		if runId ~= myRun then
+			return
+		end
+		truck:SetEngine(true)
+		fx("Engine", { On = true, Part = world.CabDoor })
+		truck:Drive(Layout.ParkLegs(), nil, function()
+			return runId ~= myRun
+		end)
+		truck:SetEngine(false)
+		fx("Engine", { On = false, Part = world.CabDoor })
+		if runId == myRun then
+			busy = false
+			refreshPrompts()
+			broadcast()
+		end
+	end)
 	return true
 end
 
@@ -1848,7 +1914,7 @@ local function newRun()
 		DepotPresenter.ShowQuarantine(nightReveal[currentDay - 1], true)
 	end
 	HouseScenes.ApplyDay(world.Street, dayCfg)
-	truck:PivotTo(Layout.TruckAtBay)
+	truck:PivotTo(truckRestCF())
 	truck:SetEngine(false)
 	if repairDue > 0 then
 		spawnBreakout() -- still torn open from last night

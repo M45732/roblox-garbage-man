@@ -186,7 +186,7 @@ function TourState:BuildSettlement()
 		end
 		rows[i] = {
 			Stop = i,
-			Address = stop.Number .. " " .. cfg.Street,
+			Address = if stop.Kind then stop.Number .. ", " .. cfg.Street else stop.Number .. " " .. cfg.Street,
 			Label = entry.Label,
 			Anomaly = entry.Anomaly,
 			Decision = decision or "None",

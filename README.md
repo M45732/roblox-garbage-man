@@ -1,6 +1,6 @@
 # Garbage Man: Do Not Compact — Prototyp (Day 1 + Day 2, 1–2 Spieler)
 
-Horror-Prototyp in Luau: Deponie → Mülltour über die Ringstraße Hollow Lane (10 Häuser, Spielplatz, Hochhaus) → Deponie. Zwei Tage, Scanner-Shop, Ton, Koop für 2 Spieler.
+Horror-Prototyp in Luau: Deponie → Mülltour über Hollow Lane, ein Straßenquadrat mit abgerundeten Ecken (12 Stopps: 10 Häuser, Spielplatz, Hochhaus) → Kippkante am Müllberg → Deponie. Zwei Tage, Scanner-Shop, Ton, Koop für 2 Spieler.
 
 Weitere Dokumente: [ROADMAP.md](ROADMAP.md) (Plan, Feature-Requests, Risiken) · [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md) (festgehaltene Entscheidungen) · [ANOMALIEN.md](ANOMALIEN.md) (alle Anomalien mit Eigenschaften und Gegenmitteln) · [ZEITABLAUF.md](ZEITABLAUF.md) (Konzept: Schichtzeiten, Uhr, Tag und Nacht).
 
@@ -24,8 +24,8 @@ Weitere Dokumente: [ROADMAP.md](ROADMAP.md) (Plan, Feature-Requests, Risiken) ·
 
 ## Die Straße
 
-- **Ringstraße:** Der Truck fährt aus der Deponie nach Norden auf den Ring und dann im Uhrzeigersinn die Stopps 1–10 ab. Die Häuser liegen außen am Ring. Danach biegt er wieder in die Deponie ein.
-- **Vorgärten:** Die Häuser stehen weit von der Straße zurück, mit etwa 27 Studs Vorgarten. Der Gartenweg ist von Büschen gesäumt, dazu kommen vier Gartenleuchten pro Weg (einige kaputt, eine flackert) und ein Baum auf dem Rasen. Funktionierende Gartenleuchten beruhigen das Angst-Meter in einem kleinen Umkreis.
+- **Straßenquadrat:** Der Truck fährt aus der Deponie nach Norden auf das Quadrat und dann im Uhrzeigersinn die Stopps 1–12 ab. Die Grundstücke liegen außen, drei pro Seite; Spielplatz (Stopp 2) und Hochhaus (Stopp 9) stehen auf Ecken. Danach biegt er wieder in die Deponie ein.
+- **Vorgärten:** Die Häuser stehen weit von der Straße zurück, mit etwa 37 Studs Vorgarten. Der Gartenweg ist von Büschen gesäumt, dazu kommen fünf Gartenleuchten pro Weg (einige kaputt, eine flackert) und ein Baum auf dem Rasen. Funktionierende Gartenleuchten beruhigen das Angst-Meter in einem kleinen Umkreis.
 - **Häuser:** Jedes Haus ist hohl. Es hat ein echtes Fenster mit Rahmen und Sprossen, Innenwände mit Tapete, Bilder, Möbel, Satteldach, Schornstein, Veranda-Lampe, Briefkasten und Hecke.
 - **Fensterszenen:** Was man durchs Fenster sieht, ändert sich jeden Tag (`Scene` in `DayConfig`).
 - **Normale Szenen:**
@@ -63,15 +63,17 @@ Die Fenster-Anomalie verrät die Art der Anomalie im Müll vor dem Haus. Vernage
 | Stopp | Nr. | Fund | Fenster |
 |---|---|---|---|
 | 1 | 3 | normaler Sack | Sofa, Licht an |
-| 2 | 5 | Sack mit wanderndem Schatten (Spectral) | Gestalt hinter Jalousien |
-| 3 | 7 | normaler Sack in der Tonne | dunkel |
-| 4 | 9 | Tonne piept wie der Rückfahrwarner (Electronic) | Licht blinkt im Piep-Takt |
-| 5 | 11 | Sack bleibt trotzdem in der Tonne (Duplicate) | Zwillinge |
-| 6 | 12 | normaler Sack | Fernsehlicht |
-| 7 | 10 | normaler Sack in der Tonne | vernagelt |
-| 8 | 8 | eiskalter Sack (Spectral) | blasse Gestalt starrt |
-| 9 | 6 | normaler Sack | Küche |
-| 10 | 4 | Funkrauschen aus der Tonne (Electronic) | Fernseher mit Rauschen |
+| 2 | Spielplatz | normaler Sack in der Tonne am Tor | – |
+| 3 | 5 | Sack mit wanderndem Schatten (Spectral) | Gestalt hinter Jalousien |
+| 4 | 7 | normaler Sack in der Tonne | dunkel |
+| 5 | 9 | Tonne piept wie der Rückfahrwarner (Electronic) | Licht blinkt im Piep-Takt |
+| 6 | 11 | Sack bleibt trotzdem in der Tonne (Duplicate) | Zwillinge |
+| 7 | 12 | normaler Sack | Fernsehlicht |
+| 8 | 10 | normaler Sack in der Tonne | vernagelt |
+| 9 | Hollow Towers | normaler Sack in der Tonne am Bordstein (+ Säcke im 1. und 3. Stock) | – |
+| 10 | 8 | eiskalter Sack (Spectral) | blasse Gestalt starrt |
+| 11 | 6 | normaler Sack | Küche |
+| 12 | 4 | Funkrauschen aus der Tonne (Electronic) | Fernseher mit Rauschen |
 
 Eine verdichtete Anomalie verfälscht die Hausnummer des nächsten Stopps zu „13“. Beim letzten Stopp trifft es das Hallenschild („BAY 13“). Lohn: 60 $ Basis, +8 $ pro richtiger Entscheidung, −6 $ pro Fehlalarm, −15 $ pro verdichteter Anomalie.
 
@@ -91,15 +93,17 @@ Der **SUPPLY COUNTER** links im Depot ist nur in der Depot-Phase geöffnet. Jede
 | Stopp | Nr. | Fund | Fenster |
 |---|---|---|---|
 | 1 | 3 | doppelt schwerer Sack (Duplicate), Träger läuft langsam | Zwillinge hinten im Raum |
-| 2 | 5 | grün glühender Sack (Radioactive) | grünes Licht |
-| 3 | 7 | Quietsch-Sack in der Tonne (harmlos, Köder) | Jalousien, Licht an |
-| 4 | 9 | eiskalter Sack (Spectral) | nur die Fensterecken vereist |
-| 5 | 11 | Funkrauschen aus der Tonne (Electronic) | Fernseher mit Rauschen |
-| 6 | 12 | normaler Sack | vernagelt |
-| 7 | 10 | Sack mit wanderndem Schatten (Spectral) | blasse Gestalt starrt |
-| 8 | 8 | normaler Sack in der Tonne | Fernsehlicht |
-| 9 | 6 | piepende Tonne (Electronic) | Licht blinkt jeden 2. Takt |
-| 10 | 4 | normaler Sack | Küche |
+| 2 | Spielplatz | Sack bleibt trotzdem in der Tonne (Duplicate) | – |
+| 3 | 5 | grün glühender Sack (Radioactive) | grünes Licht |
+| 4 | 7 | Quietsch-Sack in der Tonne (harmlos, Köder) | Jalousien, Licht an |
+| 5 | 9 | eiskalter Sack (Spectral) | nur die Fensterecken vereist |
+| 6 | 11 | Funkrauschen aus der Tonne (Electronic) | Fernseher mit Rauschen |
+| 7 | 12 | normaler Sack | vernagelt |
+| 8 | 10 | Sack mit wanderndem Schatten (Spectral) | blasse Gestalt starrt |
+| 9 | Hollow Towers | normaler Sack in der Tonne (+ 2. Stock normal, 3. Stock grün glühend) | – |
+| 10 | 8 | normaler Sack in der Tonne, Deckel klemmt | Fernsehlicht |
+| 11 | 6 | piepende Tonne (Electronic) | Licht blinkt jeden 2. Takt |
+| 12 | 4 | normaler Sack, aufgeweicht | Küche |
 
 Lohn: 70 $ Basis, +10 $ pro richtiger Entscheidung, −8 $ pro Fehlalarm, −20 $ pro verdichteter Anomalie. Danach: **Replay Day 2** oder **New run from Day 1**.
 
@@ -166,13 +170,13 @@ Nach dem Ausstempeln folgt ein kurzes Zwischenspiel („THAT NIGHT…“, 8–12
   - **Klemmender Deckel:** lange gedrückt halten („Pry open“), von innen klopft es.
   - **Aufgeweichter Sack** („Soggy bag — don't jump“): Man trägt ihn langsamer, und wer springt, zerreißt ihn und muss ihn neu aufheben.
 - **Pro Tag:**
-  - Day 1: Zusatz-Sack bei Nr. 5 (Vorgarten), Sack mit Beinen hinter Nr. 12.
-  - Day 2: klemmende Tonne mit Funkrauschen hinter Nr. 7, aufgeweichter Sack bei Nr. 11, Sack mit Beinen hinter Nr. 8. Außerdem eine klemmende Tonne an Stopp 8 und ein aufgeweichter Sack an Stopp 10.
+  - Day 1: Zusatz-Sack bei Nr. 5 (Vorgarten), Sack mit Beinen hinter Nr. 10, Säcke im Hochhaus (1. und 3. Stock).
+  - Day 2: klemmende Tonne mit Funkrauschen hinter Nr. 7, aufgeweichter Sack bei Nr. 11, Sack mit Beinen hinter Nr. 8, ein Sack am zweiten Mülleimer des Spielplatzes, Säcke im Hochhaus. Außerdem eine klemmende Tonne an Stopp 10 und ein aufgeweichter Sack an Stopp 12.
 
 ## Fahren und Kartenrand
 
-- Der Truck fährt zusammenhängende Strecken in einem Zug: Er beschleunigt, fährt mit konstanter Geschwindigkeit und bremst nur vor langsameren Abschnitten und am Ziel. Den Ring fährt er in 4°-Schritten als eine durchgehende Kurve. Rückwärts setzt er an Tonnen und in die Entladebucht zurück.
-- **Heimfahrt:** Der Truck fährt durchs Tor, wendet im Hof (vorwärts nach rechts, dann rückwärts) und steht mit dem Heck an der Entladebucht.
+- Der Truck fährt zusammenhängende Strecken in einem Zug: Er beschleunigt, fährt mit konstanter Geschwindigkeit und bremst nur vor langsameren Abschnitten und am Ziel. Das Straßenquadrat fährt er in kleinen Schritten als eine durchgehende Kurve. Rückwärts setzt er nur an Tonnen und das letzte Stück an die Kippkante.
+- **Heimfahrt:** Der Truck fährt durchs Tor, schwenkt nach Westen, macht eine weite Kehre und setzt dann gerade rückwärts an die Kippkante im Süden.
 - **Kartenrand:** Die Standard-Grundplatte der Vorlage wird zu dunkler Wiese, die Kachel-Textur wird unsichtbar. Hinter den unsichtbaren Wänden läuft rundum ein Waldgürtel aus Unterholz und Baumkronen. Durch den Nebel ragen ein Wasserturm („HOLLOW LANE“) und ein Funkmast mit blinkendem rotem Licht. Das sind etwa 180 Teile ohne Kollision und ohne Schatten.
 
 ## Ton
@@ -235,20 +239,22 @@ Nur in Studio gibt es zum Debuggen `ServerStorage.GMDebug` (BindableFunction). B
 - **Risiko:** Weite Wege im Dunkeln lassen die Angst-Leiste steigen.
 - Der Tipp an Tag 1, Stopp 3 erklärt das kurz.
 
-## Ringstraße, Hochhaus und Müllberg (Build 19)
+## Straßenquadrat, 12 Stopps, Kippkante und Müllberg (Build 23)
 
-- **Karte:** Hollow Lane ist jetzt eine geschlossene Ringstraße um die Bag-Busters-Deponie, mit Radius 100 und Gehwegen auf beiden Seiten. Die Fahrbahn besteht aus 120 passgenauen Stücken ohne Spalten.
-- **12 Grundstücke:** Sie liegen außen am Ring, ungefähr alle 30°, leicht unregelmäßig.
-  - 10 Häuser mit unveränderten IDs und Hausnummern, im Uhrzeigersinn Stopp 1 bis 10. Jedes Haus steht etwas anders weit von der Straße zurück.
-  - Ein **Spielplatz** mit Schaukeln, Rutsche, Sandkasten und flackernder Laterne.
-  - Das begehbare **Hochhaus „Hollow Towers“** mit 3 Etagen und Treppenhaus. Auf den Treppenabsätzen stehen Müllsäcke als Extras zu Fuß.
-- **Einfahrt:** Von der Deponie führt eine Straße mit breiter Mündung und Schild „BAG BUSTERS DEPOT“ auf den Ring. Zurück in der Deponie wendet der Truck im Hof und setzt mit dem Heck an die Entladebucht.
-- **Zu Fuß abholen:** Solange der Truck parkt, lassen sich alle offenen Häuser und alle Extras (auch im Hochhaus) zu Fuß holen, in beliebiger Reihenfolge.
-- **Abladen:** Am Heck des Trucks gibt es die Aktion „Unload compactor“ (halten). Sie geht am Ende der Schicht oder am nächsten Morgen.
-  - Gezählt werden Anzahl und Art der abgeladenen Säcke. Der Bericht zeigt „Unloaded onto the heap: …“.
-  - Verdichtete Anomalien kommen nicht mit heraus („Something stays inside…“). Sie brechen über Nacht wie bisher aus der Presse aus.
-  - Leeres Abladen ändert nichts, und eine Ladung zählt nur einmal.
-- **Müllberg:** Er liegt südlich der Deponie und ist von der Straße aus zu sehen.
-  - Er hat 8 Wachstumsstufen und wächst um eine Stufe pro Entladung mit normalem Müll. Eine Tafel zeigt die Summe („HEAP: n BAGS“).
-  - Der Stand bleibt über die Tage eines Runs erhalten. Replay setzt ihn auf den Stand des Tagesmorgens zurück, New Game auf 0. Es gibt keine dauerhafte Speicherung.
+- **Karte:** Hollow Lane ist ein Straßenquadrat mit abgerundeten Ecken um die Bag-Busters-Deponie (Mittellinie 192 × 192 Studs, Eckradius 30). Die Fahrbahn besteht aus 160 passgenauen Stücken ohne Spalten.
+- **12 Stopps:** drei Grundstücke pro Seite, im Uhrzeigersinn ab der Einfahrt.
+  - 10 Häuser mit unveränderten Hausnummern. Die Vorgärten sind länger als vorher (etwa 37 Studs).
+  - **Stopp 2 – Spielplatz** (Nordwest-Ecke): Der Sack steht in einer Tonne gleich hinter dem Tor; dazu zwei Mülleimer an Pfosten, an einem davon kann ein Extra liegen.
+  - **Stopp 9 – Hochhaus „Hollow Towers“** (Südost-Ecke): eine Tonne am Bordstein, weitere Säcke auf den Treppenabsätzen.
+  - Die Nordost- und die Südwest-Ecke sind kleine Wäldchen.
+- **Depot-Rundkurs:** Der Truck parkt mit der Nase zum Tor. Zurück fährt er durchs Tor, schwenkt nach Westen, wendet in einer weiten Kehre und setzt dann ein kurzes, gerades Stück rückwärts an die **Kippkante** im Südzaun.
+- **Abladen:** Nur an der Kippkante: am Heck „Unload compactor“ halten.
+  - Die Heckklappe schwenkt hoch, die Säcke fliegen einzeln auf den Berg, Staub, Rumpeln.
+  - Danach schließt die Klappe, und der Truck rollt von selbst vorwärts auf seinen Stellplatz.
+  - Gezählt werden Anzahl und Art. Verdichtete Anomalien bleiben drin („Something stays inside…“) und brechen nachts aus.
+  - Wer nicht ablädt, findet den Truck am nächsten Tag noch beladen an der Kippkante und kann dann abladen.
+- **Müllberg:** Er liegt hinter der Kippkante in einer Grube mit Erdwällen.
+  - Er **wächst mit jedem abgeladenen Sack**: eine Kuppel, deren Größe aus der Gesamtzahl folgt, mit den neuesten 70 Säcken (dazwischen Kisten und Dosen) auf der Oberfläche. Kein Bulldozer.
+  - Zwei Tafeln zeigen „HEAP: n BAGS“ (zur Straße und zum Hof).
+  - Der Stand bleibt über die Tage eines Runs erhalten. Replay setzt ihn auf den Tagesmorgen zurück, New Game auf 0. Keine dauerhafte Speicherung.
 - **Backup vor dem Umbau:** Git-Commit `bb5a3b4` auf `main` (Umbau auf Branch `ring-road`) und Roblox-Place-Version 51.

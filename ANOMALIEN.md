@@ -1,4 +1,4 @@
-# Anomalien – Übersicht (Stand Build 21, 07.12.2026)
+# Anomalien – Übersicht (Stand Build 23, 07.12.2026)
 
 Alle Müllbeutel sehen gleich aus. Eine Anomalie erkennt man nur
 - an ihrem **Verhalten** am Fundort,
@@ -44,41 +44,45 @@ Gemeinsame Regeln für alle Anomalien:
 
 ## Wo was liegt
 
-Stopp = Reihenfolge im Uhrzeigersinn auf der Ringstraße; Nr. = Hausnummer am Haus.
+Stopp = Reihenfolge im Uhrzeigersinn auf dem Straßenquadrat; Nr. = Hausnummer am Haus. Stopp 2 ist der Spielplatz, Stopp 9 das Hochhaus.
 
 ### Tag 1 — FIRST ROUTE (Shop geschlossen)
 
 | Stopp | Nr. | Fund | Ort | Fensterszene |
 |---|---|---|---|---|
 | 1 | 3 | normal | Bordstein | `lit_sofa` |
-| 2 | 5 | **shadow** | Bordstein | `pacer` |
-| 3 | 7 | normal | Tonne | `dark` |
-| 4 | 9 | **beeper** | Tonne | `blink` |
-| 5 | 11 | **duplicate** | Tonne | `twins` |
-| 6 | 12 | normal | Bordstein | `tv_night` |
-| 7 | 10 | normal | Tonne | `boarded` |
-| 8 | 8 | **cold** | Bordstein | `stare` |
-| 9 | 6 | normal | Bordstein | `lit_kitchen` |
-| 10 | 4 | **radio** | Tonne | `static_tv` |
+| 2 | Spielplatz | normal | Tonne am Tor | – |
+| 3 | 5 | **shadow** | Bordstein | `pacer` |
+| 4 | 7 | normal | Tonne | `dark` |
+| 5 | 9 | **beeper** | Tonne | `blink` |
+| 6 | 11 | **duplicate** | Tonne | `twins` |
+| 7 | 12 | normal | Bordstein | `tv_night` |
+| 8 | 10 | normal | Tonne | `boarded` |
+| 9 | Hollow Towers | normal | Tonne am Bordstein | – |
+| 10 | 8 | **cold** | Bordstein | `stare` |
+| 11 | 6 | normal | Bordstein | `lit_kitchen` |
+| 12 | 4 | **radio** | Tonne | `static_tv` |
 
-Extras zu Fuß: normaler Sack im Vorgarten von Nr. 5 · **Sack mit Beinen** im Hinterhof von Nr. 12 · Hochhaus: normale Säcke im 1. und 3. Stock.
+Extras zu Fuß: normaler Sack im Vorgarten von Nr. 5 · **Sack mit Beinen** im Hinterhof von Nr. 10 · Hochhaus: normale Säcke im 1. und 3. Stock.
 
 ### Tag 2 — SECOND ROUTE (Shop offen)
 
 | Stopp | Nr. | Fund | Ort | Fensterszene |
 |---|---|---|---|---|
 | 1 | 3 | **heavy** | Bordstein | `twins_far` |
-| 2 | 5 | **radioactive** | Bordstein | `green` |
-| 3 | 7 | squeak (Köder) | Tonne | `blinds_lit` |
-| 4 | 9 | **cold** | Bordstein | `frost_light` |
-| 5 | 11 | **radio** | Tonne | `static_tv` |
-| 6 | 12 | normal | Bordstein | `boarded` |
-| 7 | 10 | **shadow** | Bordstein | `stare` |
-| 8 | 8 | normal, **Stuck** | Tonne | `tv_night` |
-| 9 | 6 | **beeper** | Tonne | `blink_subtle` |
-| 10 | 4 | normal, **Fragile** | Bordstein | `lit_kitchen` |
+| 2 | Spielplatz | **duplicate** | Tonne am Tor | – |
+| 3 | 5 | **radioactive** | Bordstein | `green` |
+| 4 | 7 | squeak (Köder) | Tonne | `blinds_lit` |
+| 5 | 9 | **cold** | Bordstein | `frost_light` |
+| 6 | 11 | **radio** | Tonne | `static_tv` |
+| 7 | 12 | normal | Bordstein | `boarded` |
+| 8 | 10 | **shadow** | Bordstein | `stare` |
+| 9 | Hollow Towers | normal | Tonne am Bordstein | – |
+| 10 | 8 | normal, **Stuck** | Tonne | `tv_night` |
+| 11 | 6 | **beeper** | Tonne | `blink_subtle` |
+| 12 | 4 | normal, **Fragile** | Bordstein | `lit_kitchen` |
 
-Extras zu Fuß: **radio** in verklemmter Tonne hinter Nr. 7 · normaler, aufgeweichter Sack im Vorgarten von Nr. 11 · **Sack mit Beinen** hinter Nr. 8 · Hochhaus: normaler Sack im 2. Stock, **leuchtender Sack (TOXIC WASTE)** im 3. Stock.
+Extras zu Fuß: **radio** in verklemmter Tonne hinter Nr. 7 · normaler, aufgeweichter Sack im Vorgarten von Nr. 11 · **Sack mit Beinen** hinter Nr. 8 · normaler Sack am zweiten Mülleimer des Spielplatzes · Hochhaus: normaler Sack im 2. Stock, **leuchtender Sack (TOXIC WASTE)** im 3. Stock.
 
 ## Scanner (Shop, ab Tag 2)
 
@@ -101,7 +105,7 @@ Jeder Scanner hat **eine Ladung pro Tag für die ganze Crew**. Für Living (Sack
 | Anomalie verdichtet | −$15 | −$20 |
 
 - **Ausbruch:** Jede verdichtete Anomalie bricht über Nacht aus. Die Reparatur der Presse am nächsten Morgen kostet $35, plus $15 für jede weitere ausgebrochene Anomalie. Der Kontostand darf dabei ins Minus gehen. Ausgebrochene stehen am nächsten Morgen in wahrer Gestalt am Ring und verschwinden, wenn man näher als 28 Studs kommt.
-- **Abladen:** Verdichtete Anomalien kommen beim „Unload compactor“ nicht mit heraus („Something stays inside…“), sie brechen trotzdem aus.
+- **Abladen** (nur an der Kippkante): Verdichtete Anomalien kommen beim „Unload compactor“ nicht mit heraus („Something stays inside…“), sie brechen trotzdem aus.
 
 ## Nacht zuhause
 
@@ -110,7 +114,7 @@ Jeder Scanner hat **eine Ladung pro Tag für die ganze Crew**. Für Living (Sack
 - Gegenmittel gehen nicht ins Minus. Wer das Geld nicht hat, kann das Gegenmittel nicht nehmen.
 - Was beim Einschlafen noch aktiv ist, springt dich an (Jumpscare). Am nächsten Tag steigt die Angst-Leiste schneller: **+25 % pro übrig gebliebener Anomalie, höchstens ×2**.
 - **Schlimmster Fall Tag 1:** sechs Anomalien (GHOST, FROST WRAITH, MIMIC, STATIC HEAD, DOPPELGANGER, SCUTTLER). Alle Gegenmittel zusammen kosten **$56**.
-- **Schlimmster Fall Tag 2:** sieben Anomalien (GHOST, FROST WRAITH, MIMIC, STATIC HEAD, FLESH MASS, TOXIC WASTE, SCUTTLER). Alle zusammen kosten **$88**.
+- **Schlimmster Fall Tag 2:** acht Anomalien (GHOST, FROST WRAITH, MIMIC, STATIC HEAD, DOPPELGANGER, FLESH MASS, TOXIC WASTE, SCUTTLER). Alle zusammen kosten **$96**.
 
 ## Vorbereitet, noch nicht im Spiel
 

@@ -11,7 +11,7 @@ local P = Layout.P
 
 local WorldBuilder = {}
 local WORLD_NAME = "GarbageManWorld"
-local BUILD_VERSION = 22
+local BUILD_VERSION = 23
 
 local C = {
 	Asphalt = Color3.fromRGB(34, 34, 37),
@@ -273,12 +273,14 @@ end
 ---------------------------------------------------------------- depot
 local function buildDepot(root, day)
 	local f = folder(root, "Depot")
-	part(f, "Yard", Vector3.new(100, 1, 72), P(5, -0.45, -12), C.Concrete, { Material = Enum.Material.Concrete })
+	part(f, "Yard", Vector3.new(100, 1, 84), P(5, -0.45, -18), C.Concrete, { Material = Enum.Material.Concrete })
 
 	local fenceProps = { Material = Enum.Material.DiamondPlate, Transparency = 0.2 }
-	part(f, "FenceWest", Vector3.new(0.4, 6, 72), P(-45, 3, -12), C.Fence, fenceProps)
-	part(f, "FenceEast", Vector3.new(0.4, 6, 72), P(55, 3, -12), C.Fence, fenceProps)
-	part(f, "FenceSouth", Vector3.new(100, 6, 0.4), P(5, 3, -48), C.Fence, fenceProps)
+	part(f, "FenceWest", Vector3.new(0.4, 6, 84), P(-45, 3, -18), C.Fence, fenceProps)
+	part(f, "FenceEast", Vector3.new(0.4, 6, 84), P(55, 3, -18), C.Fence, fenceProps)
+	-- South: fence beyond the tipping walls (x -22..22, see below).
+	part(f, "FenceSouthW", Vector3.new(23, 6, 0.4), P(-33.5, 3, Layout.TipZ), C.Fence, fenceProps)
+	part(f, "FenceSouthE", Vector3.new(33, 6, 0.4), P(38.5, 3, Layout.TipZ), C.Fence, fenceProps)
 	part(f, "FenceNorthW", Vector3.new(35, 6, 0.4), P(-27.5, 3, 24), C.Fence, fenceProps)
 	part(f, "FenceNorthE", Vector3.new(45, 6, 0.4), P(32.5, 3, 24), C.Fence, fenceProps)
 	part(f, "GatePostW", Vector3.new(1, 8, 1), P(-10.5, 4, 24), C.Fence)
@@ -286,9 +288,11 @@ local function buildDepot(root, day)
 	-- Escape-proof: invisible walls on top of every fence line (nobody jumps over from the
 	-- truck, a counter or a crate), up to 22 studs.
 	local guard = { Transparency = 1, CastShadow = false, CanTouch = false, CanQuery = false }
-	part(f, "FenceGuard", Vector3.new(0.4, 16, 72), P(-45, 14, -12), C.Fence, guard)
-	part(f, "FenceGuard", Vector3.new(0.4, 16, 72), P(55, 14, -12), C.Fence, guard)
-	part(f, "FenceGuard", Vector3.new(100, 16, 0.4), P(5, 14, -48), C.Fence, guard)
+	part(f, "FenceGuard", Vector3.new(0.4, 16, 84), P(-45, 14, -18), C.Fence, guard)
+	part(f, "FenceGuard", Vector3.new(0.4, 16, 84), P(55, 14, -18), C.Fence, guard)
+	part(f, "FenceGuard", Vector3.new(100, 16, 0.4), P(5, 14, Layout.TipZ), C.Fence, guard)
+	-- The tipping opening: open for the truck's load, closed for people.
+	part(f, "FenceGuard", Vector3.new(14, 6, 0.4), P(0, 3, Layout.TipZ - 0.4), C.Fence, guard)
 	part(f, "FenceGuard", Vector3.new(35, 16, 0.4), P(-27.5, 14, 24), C.Fence, guard)
 	part(f, "FenceGuard", Vector3.new(45, 16, 0.4), P(32.5, 14, 24), C.Fence, guard)
 	part(f, "FenceGuard", Vector3.new(1, 14, 1), P(-10.5, 15, 24), C.Fence, guard)
@@ -311,18 +315,26 @@ local function buildDepot(root, day)
 	plate(f, "StreetSign", Vector3.new(7, 1.4, 0.2), P(15, 7.2, 23.7), -Vector3.zAxis, Color3.fromRGB(30, 70, 40), "HOLLOW LANE →", Color3.fromRGB(230, 230, 220))
 	part(f, "StreetSignPost", Vector3.new(0.3, 7, 0.3), P(15, 3.5, 23.9), C.Fence)
 
-	-- Unloading bay
-	part(f, "BayWall", Vector3.new(36, 12, 1.2), P(4, 6, -28), C.Wall, { Material = Enum.Material.Brick })
-	-- Company logo on the bay wall, lit from above.
-	-- Below the safety sign (which ends at y 7.5), not over it.
-	logoSign(f, "CompanyLogo", 5.4, P(-9, 3.95, -27.3), Vector3.zAxis)
-	local logoLamp = part(f, "CompanyLogoLamp", Vector3.new(2.4, 0.3, 0.6), P(-9, 7.05, -27.1), Color3.fromRGB(255, 236, 190), { Material = Enum.Material.Neon, CanCollide = false })
+	-- Tipping edge in the south fence: two brick walls flank a 14-stud opening with a
+	-- steel kerb; the truck backs up to it and its load goes over onto the heap behind.
+	local tz = Layout.TipZ
+	for _, sx in { -1, 1 } do
+		part(f, "TipWall", Vector3.new(15, 12, 1.2), P(sx * 14.5, 6, tz - 0.4), C.Wall, { Material = Enum.Material.Brick })
+	end
+	part(f, "TipGantry", Vector3.new(30, 0.8, 0.8), P(0, 12.4, tz - 0.4), Color3.fromRGB(60, 60, 64), { Material = Enum.Material.DiamondPlate })
+	part(f, "TipKerb", Vector3.new(14, 0.5, 0.6), P(0, 0.3, tz + 0.5), C.Hazard)
+	part(f, "TipPad", Vector3.new(16, 0.06, 16), P(0, 0.08, tz + 8), Color3.fromRGB(78, 76, 72), { Material = Enum.Material.Concrete, CanCollide = false })
+	part(f, "BayLineW", Vector3.new(0.5, 0.06, 16), P(-7, 0.14, tz + 8), C.Line, { CanCollide = false })
+	part(f, "BayLineE", Vector3.new(0.5, 0.06, 16), P(7, 0.14, tz + 8), C.Line, { CanCollide = false })
+	-- Company logo on the west wall, lit from above; safety sign above it.
+	logoSign(f, "CompanyLogo", 5.4, P(-14.5, 4.2, tz + 0.3), Vector3.zAxis)
+	local logoLamp = part(f, "CompanyLogoLamp", Vector3.new(2.4, 0.3, 0.6), P(-14.5, 7.35, tz + 0.5), Color3.fromRGB(255, 236, 190), { Material = Enum.Material.Neon, CanCollide = false })
 	light(logoLamp, "SpotLight", { Face = Enum.NormalId.Bottom, Range = 9, Angle = 80, Brightness = 2, Color = Color3.fromRGB(255, 230, 190) })
-	part(f, "BayLineW", Vector3.new(0.5, 0.06, 18), P(-6, 0.08, -17), C.Line, { CanCollide = false })
-	part(f, "BayLineE", Vector3.new(0.5, 0.06, 18), P(6, 0.08, -17), C.Line, { CanCollide = false })
-	part(f, "BayStopBar", Vector3.new(12.5, 0.06, 0.8), P(0, 0.08, -26), C.Line, { CanCollide = false })
-	plate(f, "BaySign", Vector3.new(9, 3, 0.2), P(11, 8.5, -27.3), Vector3.zAxis, C.Dark, day.Bay.Label, Color3.fromRGB(240, 200, 70), "Bay")
-	local flood = part(f, "BayFlood", Vector3.new(2, 0.5, 1), P(11, 11.2, -27), Color3.fromRGB(220, 225, 255), { Material = Enum.Material.Neon, CanCollide = false })
+	plate(f, "SafetySign", Vector3.new(8, 2.2, 0.2), P(-14.5, 9.4, tz + 0.3), Vector3.zAxis, Color3.fromRGB(230, 200, 40), "DAYS WITHOUT INCIDENT: 0", Color3.fromRGB(20, 20, 20))
+	-- Bay sign and the rule on the east wall, a flood light on the gantry.
+	plate(f, "BaySign", Vector3.new(9, 3, 0.2), P(14.5, 8.6, tz + 0.3), Vector3.zAxis, C.Dark, day.Bay.Label, Color3.fromRGB(240, 200, 70), "Bay")
+	plate(f, "RuleSign", Vector3.new(11, 1.4, 0.2), P(14.5, 5.2, tz + 0.3), Vector3.zAxis, C.Dark, "DO NOT COMPACT WHAT YOU CANNOT NAME", Color3.fromRGB(230, 220, 200), nil, Enum.Font.GothamBold)
+	local flood = part(f, "BayFlood", Vector3.new(2, 0.5, 1), P(0, 11.7, tz + 0.4), Color3.fromRGB(220, 225, 255), { Material = Enum.Material.Neon, CanCollide = false })
 	light(flood, "PointLight", { Range = 42, Brightness = 1.2, Color = Color3.fromRGB(200, 210, 255), Shadows = true })
 
 	-- Walkway paint from the bay to the quarantine window
@@ -415,8 +427,6 @@ local function buildDepot(root, day)
 			CanCollide = false,
 		})
 	end
-	plate(f, "SafetySign", Vector3.new(8, 2.2, 0.2), P(-6, 8.6, -27.3), Vector3.zAxis, Color3.fromRGB(230, 200, 40), "DAYS WITHOUT INCIDENT: 0", Color3.fromRGB(20, 20, 20))
-	plate(f, "RuleSign", Vector3.new(10, 1.4, 0.2), P(-6, 5.8, -27.3), Vector3.zAxis, C.Dark, "DO NOT COMPACT WHAT YOU CANNOT NAME", Color3.fromRGB(230, 220, 200), nil, Enum.Font.GothamBold)
 	local w = Layout.Window
 	part(qf, "ShelfGlow", Vector3.new(0.15, 0.2, w.ZMax - w.ZMin), P(31.05, 2.95, (w.ZMin + w.ZMax) / 2), Color3.fromRGB(140, 220, 180), { Material = Enum.Material.Neon, CanCollide = false })
 end
@@ -440,7 +450,7 @@ local function buildSpareTruck(root, truck: Model)
 	if box then
 		box.Color = Color3.fromRGB(150, 150, 144)
 	end
-	spare:PivotTo(Layout.Facing(-24, -16, Vector3.zAxis))
+	spare:PivotTo(Layout.Facing(-36, 8, Vector3.zAxis)) -- north-west corner, clear of the turn
 	spare.Parent = root
 end
 
@@ -779,12 +789,11 @@ local function tree(f, pos: Vector3, height: number)
 	})
 end
 
--- The ring is built from RING_N straight pieces. Each piece is as long as the chord
+-- The loop is built from RING_N straight pieces. Each piece is as long as the chord
 -- of its outer edge, so neighbours meet exactly at the outer corners (no gaps) and
--- overlap a little on the inside; every other piece sits 0.01 higher so the overlap
--- always has a clear winner (no flicker). 120 pieces: the polygon is within 0.05 studs
--- of a true circle.
-local RING_N = 120
+-- overlap a little on the inside at the rounded corners; every other piece sits 0.01
+-- higher so the overlap always has a clear winner (no flicker).
+local RING_N = 160
 
 local function inArc(deg: number, from: number?, to: number?): boolean
 	if not from or not to then
@@ -801,15 +810,15 @@ end
 
 local function ringBand(f, name, r0: number, r1: number, top: number, color: Color3, material: Enum.Material, skipFrom: number?, skipTo: number?, onlyFrom: number?, onlyTo: number?)
 	local step = 360 / RING_N
-	local half = math.pi / RING_N
-	local ao, ai = r1 * math.cos(half), r0 * math.cos(half)
-	local depth, mid = ao - ai, (ao + ai) / 2
-	local len = 2 * r1 * math.sin(half) + 0.02
+	local depth, mid = r1 - r0, (r0 + r1) / 2
 	for k = 0, RING_N - 1 do
 		local deg = (k + 0.5) * step
 		local skip = skipFrom ~= nil and inArc(deg, skipFrom, skipTo)
 		local only = onlyFrom == nil or inArc(deg, onlyFrom, onlyTo)
 		if only and not skip then
+			-- As long as the outer edge of this piece (straights: exact; corners: the
+			-- outer chord, overlapping a little on the inside).
+			local len = (Layout.RingPos((k + 1) * step, r1) - Layout.RingPos(k * step, r1)).Magnitude + 0.02
 			local y = top - 0.5 + (if k % 2 == 0 then 0.01 else 0)
 			local pos = Layout.RingPos(deg, mid, y)
 			local cf = CFrame.lookAt(pos, pos + Layout.RingOutward(deg))
@@ -824,16 +833,16 @@ local MOUTH_FROM, MOUTH_TO = Layout.EntranceAngle - 16, Layout.EntranceAngle + 1
 local function buildRingRoad(f)
 	local R, half, walk = Layout.RingRadius, Layout.RoadHalf, Layout.WalkWidth
 	-- One meadow under everything (inside and outside the ring).
-	part(f, "Meadow", Vector3.new(1, 2 * (Layout.BoundRadius + 20), 2 * (Layout.BoundRadius + 20)), CFrame.new(P(Layout.RingCenterXZ.X, -0.48, Layout.RingCenterXZ.Y)) * CFrame.Angles(0, 0, math.rad(90)), C.Grass, {
+	local meadow = 2 * (Layout.SquareHalf + 130)
+	part(f, "Meadow", Vector3.new(meadow, 1, meadow), P(Layout.RingCenterXZ.X, -0.48, Layout.RingCenterXZ.Y), C.Grass, {
 		Material = Enum.Material.Grass,
-		Shape = Enum.PartType.Cylinder,
 	})
 	ringBand(f, "Asphalt", R - half, R + half, 0.1, C.Asphalt, Enum.Material.Asphalt)
 	ringBand(f, "SidewalkOuter", R + half, R + half + walk, Layout.SidewalkTop, C.Sidewalk, Enum.Material.Concrete)
 	ringBand(f, "SidewalkInner", R - half - walk, R - half, Layout.SidewalkTop, C.Sidewalk, Enum.Material.Concrete, MOUTH_FROM, MOUTH_TO)
 	-- The mouth of the depot road (asphalt fan up to the ring) and the road to the gate.
 	ringBand(f, "Asphalt", R - half - 30, R - half, 0.1, C.Asphalt, Enum.Material.Asphalt, nil, nil, MOUTH_FROM, MOUTH_TO)
-	local mouthZ = Layout.RingCenterXZ.Y + (R - half - 30) * math.cos(math.rad(16)) + 2
+	local mouthZ = Layout.RingCenterXZ.Y + Layout.SquareHalf - half - 30 + 2
 	local roadLen = mouthZ - 24
 	part(f, "DepotRoad", Vector3.new(16, 1, roadLen), P(0, -0.4, 24 + roadLen / 2), C.Asphalt, { Material = Enum.Material.Asphalt })
 	for z = 28, mouthZ - 4, 8 do
@@ -918,6 +927,12 @@ local function buildPlayground(f)
 	light(head, "PointLight", { Range = 22, Brightness = 0.8, Color = C.Lamp, Shadows = false })
 	CollectionService:AddTag(head, "GM_FlickerLamp")
 	plate(g, "PlaygroundSign", Vector3.new(6, 1.4, 0.2), (h * CFrame.new(-6, 3, -15.3)).Position, h.LookVector, Color3.fromRGB(40, 70, 40), "PLAYGROUND · CLOSED AT DUSK", Color3.fromRGB(230, 230, 210))
+	-- Litter bins on posts (the stop's own pickup stands in a wheelie bin by the gate;
+	-- DayConfig extras with Spot "litter" lie by the one at the back).
+	for _, spot in { { -12, 7.6 }, { 12.5, -11.6 } } do
+		gp("LitterPost", Vector3.new(0.3, 3, 0.3), spot[1], 1.5, spot[2] + 0.9, Color3.fromRGB(50, 56, 50))
+		gp("LitterBin", Vector3.new(2, 1.6, 1.6), spot[1], 2, spot[2], Color3.fromRGB(40, 70, 46), { Shape = Enum.PartType.Cylinder }, CFrame.Angles(0, 0, math.rad(90)))
+	end
 end
 
 -- The tower block ("Hollow Towers"): three storeys you can walk into. A stair runs up
@@ -1020,79 +1035,84 @@ local function buildTower(f)
 	end
 end
 
--- The garbage heap south of the depot: modular piles in stages 0..HEAP_STAGES. Stage 0
--- is always there; GameServer shows stage k after the k-th unload with ordinary trash.
--- Every pile carries HeapStage = k; hidden piles are fully transparent and don't collide.
-local HEAP_STAGES = 8
-WorldBuilder.HeapStages = HEAP_STAGES
+-- The garbage heap behind the tipping edge: a dirt pit with berms, a tally board and
+-- a flood light. The heap itself (a dome of trash with the newest bags on top) is
+-- drawn by GameServer from the run's bag count (Layout.HeapShape / HeapBagCF).
+WorldBuilder.HeapStages = 8 -- kept for old callers
+local BAG_COLORS = { Color3.fromRGB(18, 18, 20), Color3.fromRGB(24, 30, 24), Color3.fromRGB(34, 34, 38), Color3.fromRGB(22, 22, 30), Color3.fromRGB(150, 140, 110) }
+-- One piece of the heap's surface: mostly bags, now and then a crate or a can.
+function WorldBuilder.HeapBag(parent: Instance, k: number, cf: CFrame): BasePart
+	local kind = if k % 9 == 4 then "crate" elseif k % 7 == 3 then "can" else "bag"
+	local p
+	if kind == "crate" then
+		p = part(parent, "HeapCrate", Vector3.new(2, 1.4, 1.6), cf, Color3.fromRGB(110, 90, 60), { Material = Enum.Material.Wood })
+	elseif kind == "can" then
+		p = part(parent, "HeapCan", Vector3.new(1.2, 0.8, 0.8), cf, Color3.fromRGB(120, 124, 128), { Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder })
+	else
+		p = part(parent, "HeapBag", Vector3.new(2.3, 1.7, 2.1), cf, BAG_COLORS[k % #BAG_COLORS + 1], { Shape = Enum.PartType.Ball, Reflectance = 0.05, Material = Enum.Material.Plastic })
+	end
+	p.CanCollide = false
+	return p
+end
+
 local function buildHeap(root)
 	local f = folder(root, "Heap")
 	local c = Layout.HeapCenter
-	local colors = {
-		Color3.fromRGB(36, 34, 30),
-		Color3.fromRGB(48, 44, 38),
-		Color3.fromRGB(22, 22, 24), -- bags
-		Color3.fromRGB(58, 52, 42),
-		Color3.fromRGB(70, 60, 44),
-	}
-	local n = 0
-	local function pile(stage: number, x: number, z: number, d: number, h: number, kind: string)
-		n += 1
-		local color = colors[(n * 7) % #colors + 1]
-		local p
-		if kind == "bag" then
-			p = part(f, "HeapBag", Vector3.new(d, h, d), CFrame.new(c + Vector3.new(x, h * 0.4, z)) * CFrame.Angles(0, n, 0.3), Color3.fromRGB(18, 18, 20), { Shape = Enum.PartType.Ball, Reflectance = 0.05 })
-		elseif kind == "box" then
-			p = part(f, "HeapCrate", Vector3.new(d, h, d * 0.8), CFrame.new(c + Vector3.new(x, h * 0.5, z)) * CFrame.Angles(0.3, n, 0.2), Color3.fromRGB(110, 90, 60), { Material = Enum.Material.Wood })
-		else
-			p = part(f, "HeapPile", Vector3.new(d, h, d * 0.9), CFrame.new(c + Vector3.new(x, h * 0.35, z)) * CFrame.Angles(0, n * 0.7, 0), color, { Shape = Enum.PartType.Ball, Material = Enum.Material.Ground })
-		end
-		p:SetAttribute("HeapStage", stage)
-		p:SetAttribute("ShowT", 0)
-		if stage > 0 then
-			p.Transparency = 1
-			p.CanCollide = false
-		end
+	local tz = Layout.TipZ
+	local dirt = Color3.fromRGB(46, 40, 32)
+	part(f, "PitFloor", Vector3.new(74, 0.2, 30), P(0, 0.08, tz - 16), Color3.fromRGB(38, 33, 27), { Material = Enum.Material.Ground })
+	-- Berms round the pit (west, east, south).
+	for _, sx in { -1, 1 } do
+		part(f, "Berm", Vector3.new(5, 3, 30), CFrame.new(P(sx * 38, 0.8, tz - 16)) * CFrame.Angles(0, 0, math.rad(sx * 18)), dirt, { Material = Enum.Material.Ground })
 	end
-	-- Stage 0: a small base mound.
-	pile(0, 0, 0, 10, 4, "pile")
-	pile(0, 3, 2, 3, 2.6, "bag")
-	pile(0, -3, -1, 2.6, 2.2, "bag")
-	-- Each stage widens the base and raises the top.
-	for s = 1, HEAP_STAGES do
-		local r = 3 + s * 1.7
-		local count = 4 + math.floor(s / 2)
-		for k = 1, count do
-			local a = (k / count) * math.pi * 2 + s * 0.9
-			local x, z = math.cos(a) * r, math.sin(a) * r * 0.8
-			local kind = if (k + s) % 4 == 0 then "box" elseif (k + s) % 2 == 0 then "bag" else "pile"
-			local d = if kind == "pile" then 6 + s * 0.6 else 2.6 + (k % 2) * 0.6
-			local h = if kind == "pile" then 3 + s * 0.5 else 2.2
-			pile(s, x, z, d, h, kind)
-		end
-		pile(s, (s % 3 - 1) * 1.2, (s % 2) * 1.0 - 0.5, 9 - s * 0.4, 4 + s * 1.15, "pile")
-	end
-	-- A tally board facing the ring road (GameServer writes the count), lit by a flood.
-	local boardPos = c + Vector3.new(0, 4.5, -19)
-	plate(f, "HeapBoard", Vector3.new(10, 3, 0.2), boardPos, -Vector3.zAxis, C.Dark, "HEAP: 0 BAGS", Color3.fromRGB(250, 204, 21), nil, Enum.Font.GothamBlack)
-	part(f, "HeapBoardPost", Vector3.new(0.4, 4.5, 0.4), c + Vector3.new(0, 2.25, -18.8), C.Fence)
-	local flood = part(f, "HeapFlood", Vector3.new(1.6, 0.6, 1), c + Vector3.new(14, 12, -10), Color3.fromRGB(230, 230, 255), { Material = Enum.Material.Neon, CanCollide = false })
-	light(flood, "SpotLight", { Face = Enum.NormalId.Bottom, Range = 40, Angle = 80, Brightness = 1.4, Color = Color3.fromRGB(210, 215, 255) })
-	part(f, "HeapFloodPole", Vector3.new(0.5, 12, 0.5), c + Vector3.new(14, 6, -10), Color3.fromRGB(45, 45, 48))
+	part(f, "Berm", Vector3.new(80, 3, 5), CFrame.new(P(0, 0.8, tz - 31.5)) * CFrame.Angles(math.rad(18), 0, 0), dirt, { Material = Enum.Material.Ground })
+	-- The heap: a dome (hidden while there is none) and the bags on its surface.
+	local core = part(f, "HeapCore", Vector3.new(4, 2, 4), CFrame.new(c), Color3.fromRGB(30, 28, 24), { Shape = Enum.PartType.Ball, Material = Enum.Material.Ground })
+	core.Transparency = 1
+	core.CanCollide = false
+	folder(f, "Bags")
+	-- Tally boards: one facing the road, one facing the yard (GameServer writes them).
+	plate(f, "HeapBoard", Vector3.new(10, 3, 0.2), P(24, 5.5, tz - 29), -Vector3.zAxis, C.Dark, "HEAP: 0 BAGS", Color3.fromRGB(250, 204, 21), nil, Enum.Font.GothamBlack)
+	part(f, "HeapBoardPost", Vector3.new(0.4, 5.5, 0.4), P(24, 2.75, tz - 28.8), C.Fence)
+	plate(f, "HeapBoard", Vector3.new(8, 2.4, 0.2), P(30, 4.5, tz - 1.2), Vector3.zAxis, C.Dark, "HEAP: 0 BAGS", Color3.fromRGB(250, 204, 21), nil, Enum.Font.GothamBlack)
+	part(f, "HeapBoardPost", Vector3.new(0.4, 4.5, 0.4), P(30, 2.25, tz - 1.4), C.Fence)
+	local flood = part(f, "HeapFlood", Vector3.new(1.6, 0.6, 1), P(-28, 13, tz - 8), Color3.fromRGB(230, 230, 255), { Material = Enum.Material.Neon, CanCollide = false })
+	light(flood, "SpotLight", { Face = Enum.NormalId.Bottom, Range = 45, Angle = 90, Brightness = 1.5, Color = Color3.fromRGB(210, 215, 255) })
+	part(f, "HeapFloodPole", Vector3.new(0.5, 13, 0.5), P(-28, 6.5, tz - 8), Color3.fromRGB(45, 45, 48))
+	local _ = c
 end
 
 local function buildStreet(root, day)
 	local f = folder(root, "Street")
 	buildRingRoad(f)
 	for i, stop in day.Stops do
-		buildHouse(f, i, stop)
+		if Layout.StopKind(i) == "house" then
+			buildHouse(f, i, stop)
+		else
+			-- Playground and tower block: a street lamp at the curb like every house.
+			local h = Layout.HouseCF(i)
+			local cd = Layout.CurbDepth(i)
+			local lf = folder(f, "Lamp" .. i)
+			part(lf, "LampPole", Vector3.new(0.5, 12, 0.5), (h * CFrame.new(5, 6, -(cd - 2.6))).Position, Color3.fromRGB(45, 45, 48))
+			part(lf, "LampArm", Vector3.new(0.3, 0.3, 2.8), h * CFrame.new(5, 12, -(cd - 1.3)), Color3.fromRGB(45, 45, 48))
+			local head = part(lf, "LampHead", Vector3.new(1.2, 0.4, 0.8), Layout.LampPos(i), C.Lamp, { Material = Enum.Material.Neon, CanCollide = false })
+			light(head, "PointLight", { Range = 30, Brightness = 1.4, Color = C.Lamp, Shadows = false })
+		end
 	end
 	buildPlayground(f)
 	buildTower(f)
-	-- Back gardens: a dark tree line behind the plots.
-	for deg = 0, 359, 13 do
-		if not inArc(deg, Layout.PlotAngles[Layout.TowerPlot] - 8, Layout.PlotAngles[Layout.TowerPlot] + 8) then
-			tree(f, Layout.RingPos(deg + (deg % 3), Layout.RingRadius + 72 + (deg % 5), 0), 9 + (deg % 3))
+	-- Back gardens: a dark tree line behind the plots (not where the tower and the
+	-- playground stand), and small woods on the two empty corners.
+	local pg, tw = Layout.StopAngle(Layout.PlaygroundStop), Layout.StopAngle(Layout.TowerStop)
+	for deg = 0, 359, 9 do
+		if not inArc(deg, tw - 12, tw + 12) and not inArc(deg, pg - 10, pg + 10) then
+			tree(f, Layout.RingPos(deg + (deg % 3), Layout.RingRadius + 80 + (deg % 5), 0), 9 + (deg % 3))
+		end
+	end
+	for _, corner in { 45, 225 } do
+		for k = 0, 6 do
+			local u = corner - 9 + k * 3
+			tree(f, Layout.RingPos(u, Layout.RingRadius + 30 + (k * 11) % 34, 0), 8 + k % 4)
 		end
 	end
 end
@@ -1570,15 +1590,16 @@ end
 -- nobody can jump over the fences and out of the map.
 local function buildBounds(root)
 	local f = folder(root, "Bounds")
-	local H, R, n = 80, Layout.BoundRadius, 48
-	local len = 2 * R * math.sin(math.pi / n) + 1
+	local H, R, n = 80, Layout.BoundRadius, 64
 	for k = 0, n - 1 do
 		local deg = (k + 0.5) * 360 / n
+		local len = (Layout.RingPos((k + 1) * 360 / n, R) - Layout.RingPos(k * 360 / n, R)).Magnitude + 1
 		local pos = Layout.RingPos(deg, R, H / 2)
 		part(f, "Wall", Vector3.new(len, H, 1), CFrame.lookAt(pos, pos + Layout.RingOutward(deg)), Color3.new(0, 0, 0), { Transparency = 1, CastShadow = false, CanTouch = false })
 	end
 	local c = Layout.RingCenterXZ
-	part(f, "Ceiling", Vector3.new(2 * R + 4, 1, 2 * R + 4), P(c.X, H, c.Y), Color3.new(0, 0, 0), { Transparency = 1, CastShadow = false, CanTouch = false })
+	local span = 2 * (Layout.SquareHalf + R - Layout.RingRadius) + 10
+	part(f, "Ceiling", Vector3.new(span, 1, span), P(c.X, H, c.Y), Color3.new(0, 0, 0), { Transparency = 1, CastShadow = false, CanTouch = false })
 end
 
 -- What lies beyond the bounds: no grid tiles, no void. The template baseplate (if the
@@ -1608,10 +1629,10 @@ local function buildBackdrop(root)
 	end
 	local greens = { Color3.fromRGB(16, 26, 18), Color3.fromRGB(20, 32, 20), Color3.fromRGB(14, 22, 16), Color3.fromRGB(24, 34, 22) }
 	-- Closed belt of forest just outside the walls: undergrowth pieces + crowns.
-	local R0, nSeg = Layout.BoundRadius + 6, 40
-	local segLen = 2 * (R0 + 4) * math.sin(math.pi / nSeg) + 6
+	local R0, nSeg = Layout.BoundRadius + 6, 56
 	for k = 0, nSeg - 1 do
 		local deg = (k + 0.5) * 360 / nSeg
+		local segLen = (Layout.RingPos((k + 1) * 360 / nSeg, R0 + 4) - Layout.RingPos(k * 360 / nSeg, R0 + 4)).Magnitude + 6
 		local pos = Layout.RingPos(deg, R0 + 4, 4.5)
 		part(f, "Undergrowth", Vector3.new(segLen, 9, 8), CFrame.lookAt(pos, pos + Layout.RingOutward(deg)), greens[3], with({ Material = Enum.Material.Grass }))
 	end

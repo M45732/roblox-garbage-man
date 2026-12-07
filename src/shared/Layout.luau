@@ -1,29 +1,36 @@
 --!strict
--- Layout: shared geometry for the depot, the Hollow Lane ring road and the truck route.
+-- Layout: shared geometry for the depot, the Hollow Lane loop road and the truck route.
 -- Every position is relative to Layout.Origin so the level stays clear of the
 -- template SpawnLocation at the world origin.
 --
--- Hollow Lane is a closed ring road around the Bag Busters depot. The truck leaves the
--- depot north through the gate, joins the ring and drives clockwise seen from above
--- (angle increasing: +X towards +Z). Its left side (local -X) faces the outer curb,
--- where 12 plots lie: 10 houses (stops 1..10, numbered clockwise), a playground and a
--- tower block. Inside the ring: the depot and, south of it, the growing garbage heap.
+-- Hollow Lane is a closed loop road around the Bag Busters depot: a square with rounded
+-- corners. The truck leaves the depot north through the gate, joins the loop and drives
+-- clockwise seen from above. Positions along the loop are given as an angle-like
+-- parameter u in degrees (0 = middle of the east side, 90 = north, 180 = west,
+-- 270 = south; the corners are at 45, 135, 225, 315), spread evenly along the road.
+-- The old ring helpers (RingPos, RingFrame, ...) keep their names and take u; their
+-- "radius" r means RingRadius + the offset outwards from the road centre line.
+-- Its left side (local -X) faces the outer curb, where 12 sites lie: 10 houses, the
+-- playground and the tower block, all of them stops. Inside: the depot and, south of
+-- it behind the tipping edge, the growing garbage heap.
 local Layout = {}
 
 Layout.Origin = Vector3.new(120, 0, 0)
 Layout.RingCenterXZ = Vector2.new(0, -12) -- level space, the centre of the depot yard
-Layout.RingRadius = 100 -- road centre line
-Layout.RoadHalf = 8 -- asphalt from RingRadius-8 to RingRadius+8
+Layout.SquareHalf = 96 -- road centre line: half the side of the rounded square
+Layout.CornerRadius = 30 -- of the road centre line at the corners
+Layout.RingRadius = 100 -- reference only: RingPos(u, RingRadius + d) is d studs outwards
+Layout.RoadHalf = 8 -- asphalt from the centre line -8 to +8
 Layout.WalkWidth = 6 -- sidewalks on both sides of the road
-Layout.TruckLane = 3 -- truck drives at RingRadius + 3 (outer lane)
-Layout.EntranceAngle = 90 -- degrees: the depot road meets the ring due north (+Z)
-Layout.CurbX = 11.2 -- radial offset of the curb line from the road centre (as before)
+Layout.TruckLane = 3 -- truck drives 3 studs outwards of the centre line
+Layout.EntranceAngle = 90 -- u: the depot road meets the loop in the middle of the north side
+Layout.CurbX = 11.2 -- offset of the curb line from the road centre
 Layout.SidewalkTop = 0.3
-Layout.HouseX = 48 -- house centre, radial offset from the road centre line
+Layout.HouseX = 58 -- house centre, offset from the road centre line (long front gardens)
 Layout.HouseSize = Vector3.new(14, 10, 14)
 Layout.PathX = 4 -- house-space X of the garden path (in line with the front door)
-Layout.BoundRadius = 182 -- invisible wall around everything
-Layout.OutboundStops = 5 -- kept for old callers (no meaning on the ring)
+Layout.BoundRadius = 190 -- invisible wall around everything (offset 90 outwards)
+Layout.OutboundStops = 5 -- kept for old callers (no meaning on the loop)
 
 function Layout.P(x: number, y: number, z: number): Vector3
 	return Layout.Origin + Vector3.new(x, y, z)
@@ -35,10 +42,35 @@ function Layout.Facing(x: number, z: number, dir: Vector3): CFrame
 	return CFrame.lookAt(p, p + dir)
 end
 
--- Ring helpers: angle in degrees, radius from the ring centre.
+-- The road centre line: a point (relative to the centre) and the outward normal at u.
+local SQ_L = Layout.SquareHalf - Layout.CornerRadius -- half of each straight
+local ARC = math.pi * Layout.CornerRadius / 2 -- one corner
+local QUAD = 2 * SQ_L + ARC -- a quarter of the loop (side middle to side middle)
+Layout.TrackLength = 4 * QUAD
+local function track(u: number): (Vector2, Vector2)
+	local k = math.floor(u / 90)
+	local s = (u - k * 90) / 90 * QUAD
+	local p, n
+	if s <= SQ_L then
+		p, n = Vector2.new(Layout.SquareHalf, s), Vector2.new(1, 0)
+	elseif s <= SQ_L + ARC then
+		local phi = (s - SQ_L) / Layout.CornerRadius
+		n = Vector2.new(math.cos(phi), math.sin(phi))
+		p = Vector2.new(SQ_L, SQ_L) + n * Layout.CornerRadius
+	else
+		p, n = Vector2.new(SQ_L - (s - SQ_L - ARC), Layout.SquareHalf), Vector2.new(0, 1)
+	end
+	for _ = 1, k % 4 do -- a quarter turn: (x, z) -> (-z, x)
+		p = Vector2.new(-p.Y, p.X)
+		n = Vector2.new(-n.Y, n.X)
+	end
+	return p, n
+end
+
+-- Loop helpers: u in degrees along the loop, r = RingRadius + offset from the centre line.
 function Layout.RingXZ(deg: number, r: number): Vector2
-	local a = math.rad(deg)
-	return Layout.RingCenterXZ + Vector2.new(math.cos(a) * r, math.sin(a) * r)
+	local p, n = track(deg)
+	return Layout.RingCenterXZ + p + n * (r - Layout.RingRadius)
 end
 function Layout.RingPos(deg: number, r: number, y: number?): Vector3
 	local v = Layout.RingXZ(deg, r)
@@ -46,35 +78,52 @@ function Layout.RingPos(deg: number, r: number, y: number?): Vector3
 end
 -- Driving direction (clockwise from above) at `deg`.
 function Layout.RingTangent(deg: number): Vector3
-	local a = math.rad(deg)
-	return Vector3.new(-math.sin(a), 0, math.cos(a))
+	local _, n = track(deg)
+	return Vector3.new(-n.Y, 0, n.X)
 end
 function Layout.RingOutward(deg: number): Vector3
-	local a = math.rad(deg)
-	return Vector3.new(math.cos(a), 0, math.sin(a))
+	local _, n = track(deg)
+	return Vector3.new(n.X, 0, n.Y)
 end
--- Truck-style frame on the ring: LookVector along the driving direction.
+-- Truck-style frame on the loop: LookVector along the driving direction.
 function Layout.RingFrame(deg: number, r: number): CFrame
 	local p = Layout.RingPos(deg, r)
 	return CFrame.lookAt(p, p + Layout.RingTangent(deg))
 end
 
--- 12 plots, roughly every 30 degrees, clockwise from just past the depot road. Slight
--- irregular steps so the street does not look like a clock face.
-Layout.PlotAngles = { 112, 141, 168, 199, 226, 256, 283, 311, 341, 370, 398, 426 }
--- Which plot each stop's house stands on; the free plots hold the playground and the
--- tower block (walk-in, bags on its landings).
-Layout.StopPlot = { 1, 2, 3, 5, 6, 7, 8, 10, 11, 12 }
-Layout.PlaygroundPlot = 4
-Layout.TowerPlot = 9
+-- The 12 sites along the outer curb, clockwise from just past the depot road; every
+-- one is a stop. Three per side, the playground and the tower block on corners, the
+-- north-east and south-west corners stay wooded.
+Layout.Sites = {
+	{ U = 114, Kind = "house" },
+	{ U = 135, Kind = "playground" },
+	{ U = 158, Kind = "house" },
+	{ U = 180, Kind = "house" },
+	{ U = 202, Kind = "house" },
+	{ U = 248, Kind = "house" },
+	{ U = 270, Kind = "house" },
+	{ U = 292, Kind = "house" },
+	{ U = 315, Kind = "tower" },
+	{ U = 338, Kind = "house" },
+	{ U = 360, Kind = "house" },
+	{ U = 382, Kind = "house" },
+}
+Layout.PlaygroundStop = 2
+Layout.TowerStop = 9
+Layout.PlaygroundPlot = Layout.PlaygroundStop -- old names
+Layout.TowerPlot = Layout.TowerStop
 -- Small differences in how far each house sits back from the street (studs).
-local SETBACK = { 0, 2.5, -1, 3, 0.5, -1.5, 2, 1, -0.5, 3.5 }
+local SETBACK = { 0, 0, 2.5, -1, 3, 0.5, -1.5, 2, 0, 1, -0.5, 3.5 }
 
 function Layout.StopAngle(i: number): number
-	return Layout.PlotAngles[Layout.StopPlot[i]]
+	return Layout.Sites[i].U
+end
+function Layout.StopKind(i: number): string
+	local site = Layout.Sites[i]
+	return if site then site.Kind else "house"
 end
 
--- Kept for old callers: every stop is on the house side now.
+-- Kept for old callers: every stop is on the house side.
 function Layout.IsOutbound(_i: number): boolean
 	return true
 end
@@ -87,8 +136,13 @@ end
 function Layout.TruckAtStop(i: number): CFrame
 	return Layout.RingFrame(Layout.StopAngle(i), Layout.RingRadius + Layout.TruckLane)
 end
-Layout.TruckAtBay = Layout.Facing(0, 0, Vector3.zAxis) -- rear to the unloading bay, ready to leave
-Layout.TruckHome = Layout.TruckAtBay -- after the route it backs into the bay the same way
+-- Parked in the depot, nose to the gate, ready for the next shift.
+Layout.TruckAtBay = Layout.Facing(0, 0, Vector3.zAxis)
+-- The tipping edge on the south fence: the truck stands nose north, its rear over the
+-- edge, to unload onto the heap behind it.
+Layout.TipZ = -60
+Layout.TruckAtTip = Layout.Facing(0, Layout.TipZ + 11.75, Vector3.zAxis)
+Layout.TruckHome = Layout.TruckAtTip -- where the route back ends
 
 -- Truck-space offsets (local -X = curb side). TruckExits[k] = where crew member k steps out.
 Layout.TruckExit = CFrame.new(-6.5, 3, -2)
@@ -101,7 +155,7 @@ function Layout.CurbDepth(i: number): number
 	return Layout.HouseX - Layout.CurbX + (SETBACK[i] or 0)
 end
 
--- House frame: ground centre of the house, LookVector towards the street (ring centre).
+-- Site frame: ground centre of the house (or plot), LookVector towards the street.
 -- In house space the front wall is at -Z and the door side (+X) points towards
 -- where the truck parks its rear, i.e. where the pickup stands.
 function Layout.HouseCF(i: number): CFrame
@@ -110,16 +164,22 @@ function Layout.HouseCF(i: number): CFrame
 	return CFrame.lookAt(p, p - Layout.RingOutward(deg))
 end
 
--- Frame of a free plot (playground, tower), same convention as a house frame.
-function Layout.PlotCF(plot: number, offset: number?): CFrame
-	local deg = Layout.PlotAngles[plot]
+-- Frame of a site with a custom offset from the road centre (playground, tower).
+function Layout.PlotCF(i: number, offset: number?): CFrame
+	local deg = Layout.StopAngle(i)
 	local p = Layout.RingPos(deg, Layout.RingRadius + (offset or Layout.HouseX))
 	return CFrame.lookAt(p, p - Layout.RingOutward(deg))
 end
 
--- Pickups stand on the sidewalk just behind the parked truck, facing the street.
+-- Where a stop's pickup stands: on the sidewalk just behind the parked truck, facing
+-- the street; at the playground in its litter bin just inside the gate.
 function Layout.FindBase(i: number): CFrame
 	local h = Layout.HouseCF(i)
+	if Layout.StopKind(i) == "playground" then
+		local g = Layout.PlotCF(i)
+		local p = (g * CFrame.new(4.5, 0.2, -12.5)).Position
+		return CFrame.lookAt(p, p + g.LookVector)
+	end
 	local p = (h * CFrame.new(10, Layout.SidewalkTop, -Layout.CurbDepth(i))).Position
 	return CFrame.lookAt(p, p + h.LookVector)
 end
@@ -130,26 +190,30 @@ end
 
 -- Garden lights along the path from the sidewalk to the front door of house i,
 -- alternating sides. Some are broken (dark); one flickers. { Pos (ground), Broken, Flicker }
+-- Only houses have them.
 function Layout.PathLights(i: number): { { Pos: Vector3, Broken: boolean, Flicker: boolean } }
+	if Layout.StopKind(i) ~= "house" then
+		return {}
+	end
 	local h = Layout.HouseCF(i)
 	local front = -Layout.HouseSize.Z / 2
 	local yard = Layout.CurbDepth(i) - 3 + front -- depth of the front garden
 	local lights = {}
-	for k, f in { 0.15, 0.38, 0.62, 0.85 } do
+	for k, f in { 0.12, 0.31, 0.5, 0.69, 0.88 } do
 		local side = if k % 2 == 1 then 1 else -1
 		table.insert(lights, {
 			Pos = (h * CFrame.new(Layout.PathX + side * 1.8, 0, front - yard * f)).Position,
 			Broken = (i + k) % 5 == 0,
-			Flicker = i == 4 and k == 3,
+			Flicker = i == 5 and k == 3,
 		})
 	end
 	return lights
 end
 
--- The tower block (plot Layout.TowerPlot): 3 storeys, a stairwell, one landing per floor.
-Layout.Tower = { W = 18, D = 14, FloorH = 9, Floors = 3, Setback = 40 }
+-- The tower block (stop Layout.TowerStop): 3 storeys, a stairwell, one landing per floor.
+Layout.Tower = { W = 18, D = 14, FloorH = 9, Floors = 3, Setback = 50 }
 function Layout.TowerCF(): CFrame
-	return Layout.PlotCF(Layout.TowerPlot, Layout.Tower.Setback + Layout.Tower.D / 2 - 6)
+	return Layout.PlotCF(Layout.TowerStop, Layout.Tower.Setback + Layout.Tower.D / 2 - 6)
 end
 -- Where a bag stands on landing `floor` (1..3), in front of a flat door.
 function Layout.TowerLanding(floor: number): CFrame
@@ -161,16 +225,22 @@ function Layout.TowerLanding(floor: number): CFrame
 	return CFrame.lookAt(p, p + t.LookVector)
 end
 
--- Extra pickups on foot, in house space of house i: "yard" = front lawn beside the
+-- Extra pickups on foot, in house space of site i: "yard" = front lawn beside the
 -- path, "alley" = behind the house in the dark, "tower1".."tower3" = a landing of the
--- tower block (house i is then only used for the report). Runner bags flee between Waypoints.
+-- tower block, "litter" = the second litter bin on the playground. Runner bags flee
+-- between Waypoints.
 function Layout.ExtraBase(i: number, spot: string): CFrame
 	local floor = string.match(spot, "^tower(%d)$")
 	if floor then
 		return Layout.TowerLanding(tonumber(floor) :: number)
 	end
+	if spot == "litter" then
+		local g = Layout.PlotCF(Layout.PlaygroundStop)
+		local p = (g * CFrame.new(-12, 0.2, 6)).Position
+		return CFrame.lookAt(p, p + g.LookVector)
+	end
 	local h = Layout.HouseCF(i)
-	local off = if spot == "alley" then CFrame.new(-1, 0.05, 12.5) else CFrame.new(-1.5, 0.05, -12)
+	local off = if spot == "alley" then CFrame.new(-1, 0.05, 12.5) else CFrame.new(-1.5, 0.05, -14)
 	local p = (h * off).Position
 	return CFrame.lookAt(p, p + h.LookVector)
 end
@@ -179,6 +249,9 @@ end
 function Layout.ExtraLamp(i: number, spot: string): Vector3
 	if string.match(spot, "^tower") then
 		return (Layout.TowerCF() * CFrame.new(0, 30, -10)).Position
+	end
+	if spot == "litter" then
+		return (Layout.PlotCF(Layout.PlaygroundStop) * CFrame.new(-3, 10, -13)).Position
 	end
 	return Layout.LampPos(i)
 end
@@ -196,8 +269,25 @@ function Layout.ExtraWaypoints(i: number, spot: string): { CFrame }
 	return points
 end
 
--- The garbage heap south of the depot, inside the ring (ground centre).
-Layout.HeapCenter = Layout.P(0, 0, -76)
+-- The garbage heap behind the tipping edge, south of the depot. It grows with every
+-- bag ever unloaded in this run: a dome of trash, newest bags on its surface.
+Layout.HeapCenter = Layout.P(0, 0, -76) -- the pit (board, flood light)
+Layout.HeapMaxRadius = 15
+-- Ground centre, radius and height of a heap of `count` bags.
+function Layout.HeapShape(count: number): (Vector3, number, number)
+	local r = math.clamp(2.2 * math.max(count, 0) ^ (1 / 3), 2.5, Layout.HeapMaxRadius)
+	local h = r * 0.7
+	return Layout.P(0, 0, Layout.TipZ - 2 - 0.85 * r), r, h
+end
+-- Where bag k (1-based) lies on a heap of `count` bags (spread over the dome).
+function Layout.HeapBagCF(k: number, count: number): CFrame
+	local c, r, h = Layout.HeapShape(count)
+	local a = k * 2.39996 -- golden angle: an even spread
+	local f = math.sqrt(((k * 0.618034) % 1) * 0.8 + 0.12)
+	local x, z = math.cos(a) * f * r, math.sin(a) * f * r
+	local y = h * math.sqrt(math.max(0, 1 - f * f)) + 0.3
+	return CFrame.new(c + Vector3.new(x, y, z)) * CFrame.Angles(a, k * 1.3, a * 0.5)
+end
 
 -- Home: the crew's house far outside the playable area (night at home, wake-up shot).
 -- Lifted a little: its floors must not share a plane with the baseplate below (flicker).
@@ -238,17 +328,17 @@ export type Leg = { CF: CFrame, Speed: number, Reverse: boolean? }
 local RING_SPEED = 20
 local LANE = Layout.RingRadius + Layout.TruckLane
 
--- Legs along the truck lane from angle a to angle b (b > a), every few degrees; the
+-- Legs along the truck lane from u = a to u = b (b > a), every few degrees; the
 -- driver runs consecutive forward legs as one smooth curve.
 local function ringLegs(legs: { Leg }, a: number, b: number, speed: number)
-	local steps = math.max(1, math.ceil((b - a) / 4))
+	local steps = math.max(1, math.ceil((b - a) / 3))
 	for s = 1, steps do
 		table.insert(legs, { CF = Layout.RingFrame(a + (b - a) * s / steps, LANE), Speed = speed })
 	end
 end
 
--- Smooth joins between the depot road (x = 0) and the ring lane: a cubic Bezier curve
--- from p0 (heading d0) to p1 (heading d1), as legs facing along the curve.
+-- Smooth joins: a cubic Bezier curve from p0 (heading d0) to p1 (heading d1), as legs
+-- facing along the curve.
 local function bezierLegs(legs: { Leg }, p0: Vector3, d0: Vector3, p1: Vector3, d1: Vector3, n: number, speed: number)
 	local l = (p1 - p0).Magnitude * 0.45
 	local c0, c1 = p0 + d0 * l, p1 - d1 * l
@@ -264,11 +354,12 @@ local function bezierLegs(legs: { Leg }, p0: Vector3, d0: Vector3, p1: Vector3, 
 	end
 end
 
-local JOIN_OUT = Layout.EntranceAngle + 14 -- where the truck merges onto the ring
-local JOIN_IN = Layout.EntranceAngle - 14 + 360 -- where it leaves the ring for the depot
+local JOIN_OUT = Layout.EntranceAngle + 14 -- where the truck merges onto the loop
+local JOIN_IN = Layout.EntranceAngle - 14 + 360 -- where it leaves the loop for the depot
 local ROAD_TURN_Z = 58 -- the depot road starts to bend here
 
--- Depot (bay) -> through the gate -> a right-hand bend onto the ring.
+-- Depot (parking spot or tipping edge, both on x = 0 facing north) -> through the gate
+-- -> a right-hand bend onto the loop.
 local function leaveDepot(legs: { Leg })
 	table.insert(legs, { CF = Layout.Facing(0, 30, Vector3.zAxis), Speed = 12 })
 	table.insert(legs, { CF = Layout.Facing(0, ROAD_TURN_Z, Vector3.zAxis), Speed = 16 })
@@ -277,34 +368,32 @@ local function leaveDepot(legs: { Leg })
 	return JOIN_OUT
 end
 
--- Ring -> right-hand bend into the depot road -> through the gate, then a three-point
--- turn in the yard so the truck backs into the bay (rear to the unloading wall).
+-- Loop -> right-hand bend into the depot road -> through the gate, swing west and make
+-- one wide U-turn so the truck faces north on the centre line, then back straight up
+-- to the tipping edge (a single short reverse, with the beeper).
+local UTURN_C, UTURN_R = Vector2.new(-13, -32), 13
 local function enterDepot(legs: { Leg })
 	local join = Layout.RingFrame(JOIN_IN, LANE)
 	bezierLegs(legs, join.Position, join.LookVector, Layout.P(0, 0, ROAD_TURN_Z), -Vector3.zAxis, 8, 11)
-	table.insert(legs, { CF = Layout.Facing(0, 24, -Vector3.zAxis), Speed = 12 })
-	-- Forward: quarter circle round (12, 24) to (12, 12), now facing +X (east).
-	for s = 1, 4 do
-		local phi = math.rad(180 + 90 * s / 4)
-		local prevPhi = math.rad(180 + 90 * (s - 1) / 4)
-		local here = Layout.P(12 + 12 * math.cos(phi), 0, 24 + 12 * math.sin(phi))
-		local before = Layout.P(12 + 12 * math.cos(prevPhi), 0, 24 + 12 * math.sin(prevPhi))
-		local dir = if s == 4 then Vector3.xAxis else (here - before).Unit
-		table.insert(legs, { CF = CFrame.lookAt(here, here + dir), Speed = 6 })
+	table.insert(legs, { CF = Layout.Facing(0, 24, -Vector3.zAxis), Speed = 10 })
+	table.insert(legs, { CF = Layout.Facing(0, 8, -Vector3.zAxis), Speed = 9 })
+	local uStart = Layout.P(UTURN_C.X - UTURN_R, 0, UTURN_C.Y)
+	bezierLegs(legs, Layout.P(0, 0, 8), -Vector3.zAxis, uStart, -Vector3.zAxis, 8, 8)
+	for s = 1, 8 do
+		local phi = math.rad(180 + 180 * s / 8)
+		local pos = Layout.P(UTURN_C.X + UTURN_R * math.cos(phi), 0, UTURN_C.Y + UTURN_R * math.sin(phi))
+		local dir = Vector3.new(-math.sin(phi), 0, math.cos(phi))
+		table.insert(legs, { CF = CFrame.lookAt(pos, pos + dir), Speed = 6 })
 	end
-	-- Reverse round (12, 0): the nose swings north, the rear ends at the bay.
-	for s = 1, 3 do
-		local phi = math.rad(90 + 90 * s / 4)
-		local prevPhi = math.rad(90 + 90 * (s - 1) / 4)
-		local here = Layout.P(12 + 12 * math.cos(phi), 0, 12 * math.sin(phi))
-		local before = Layout.P(12 + 12 * math.cos(prevPhi), 0, 12 * math.sin(prevPhi))
-		-- Moving backwards: the truck faces away from the direction of travel.
-		table.insert(legs, { CF = CFrame.lookAt(here, here + (before - here).Unit), Speed = 4, Reverse = true })
-	end
-	table.insert(legs, { CF = Layout.TruckAtBay, Speed = 4, Reverse = true })
+	table.insert(legs, { CF = Layout.TruckAtTip, Speed = 4, Reverse = true })
 end
 
--- The angle (unwrapped, >= the start) the truck has reached at stop i.
+-- After unloading: roll forward from the tipping edge to the parking spot.
+function Layout.ParkLegs(): { Leg }
+	return { { CF = Layout.TruckAtBay, Speed = 7 } }
+end
+
+-- The u (unwrapped, >= the start) the truck has reached at stop i.
 local function stopAngle(i: number): number
 	local a = Layout.StopAngle(i)
 	while a < JOIN_OUT do
@@ -333,7 +422,7 @@ function Layout.RouteTo(fromStop: number, target: number | string, reverseIn: bo
 	local stopCF = Layout.TruckAtStop(stop)
 	if reverseIn then
 		-- Pull 6 studs past the stop, then back in with the beeper.
-		ringLegs(legs, at, goal + math.deg(6 / LANE), RING_SPEED)
+		ringLegs(legs, at, goal + 6 / Layout.TrackLength * 360, RING_SPEED)
 		table.insert(legs, { CF = stopCF, Speed = 4, Reverse = true })
 	else
 		ringLegs(legs, at, goal, RING_SPEED)

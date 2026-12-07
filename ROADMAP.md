@@ -1,6 +1,6 @@
 # Roadmap — Garbage Man: Do Not Compact
 
-Stand: 07.12.2026, Build 21, Branch `ring-road`. Entscheidungen mit Datum stehen in [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md), alle Anomalien in [ANOMALIEN.md](ANOMALIEN.md).
+Stand: 07.12.2026, Build 23, Branch `ring-road`. Entscheidungen mit Datum stehen in [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md), alle Anomalien in [ANOMALIEN.md](ANOMALIEN.md).
 
 Status: ✅ fertig · 🔧 in Arbeit / offen · 💡 Idee · ⛔ ausgeschlossen (nur nach ausdrücklicher Freigabe)
 
@@ -14,6 +14,7 @@ Status: ✅ fertig · 🔧 in Arbeit / offen · 💡 Idee · ⛔ ausgeschlossen 
 | Zuhause | Teleport nach Hause, Gegenmittel gegen Geld, Jumpscare, „shaken“ am Folgetag | ✅ |
 | C — Größere Nachbarschaft | Ringstraße mit 12 Grundstücken, Spielplatz, begehbares Hochhaus, Depot-Einfahrt, Abladen auf den Müllberg | ✅ (Branch `ring-road`) |
 | Polish 07.12. | BAG-BUSTERS-Look, Pfeilpfad, Realistic-Licht, Verfolgerkamera im Truck, Flackern behoben, Fenster im Haus, Taschenlampe in der Hand | ✅ |
+| Straßenquadrat 07.12. | Quadrat mit abgerundeten Ecken, 12 Stopps (Spielplatz + Hochhaus), längere Vorgärten, Depot-Rundkurs mit Kippkante, Abladeszene, wachsender Müllberg | ✅ (Build 23, Branch `ring-road`) |
 
 ## Als Nächstes (Vorschlag, Reihenfolge offen)
 
@@ -129,5 +130,5 @@ Risiken:
 - Koop mit 2 Clients und Touch-Bedienung sind ungetestet.
 - Der Name **BAG BUSTERS** ist bewusst gewählt. Hinweis: Er erinnert an eine bekannte Marke. Vor einer Veröffentlichung prüfen.
 - Der Place ist nicht umbenannt (Open-Cloud-Scope `universe.place:write` fehlt).
-- `build/build.luau` (Installer) muss vor Weitergabe neu erzeugt werden (`tools/make_build.ps1`).
+- `build/build.luau` (Installer) wird mit `tools/make_build.ps1` erzeugt (zuletzt Build 23).
 - Ein Kommentar in `DayConfig.luau` beschreibt noch die alte gerade Straße.
