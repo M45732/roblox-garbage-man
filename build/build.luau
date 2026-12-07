@@ -4442,8 +4442,18 @@ end
 
 ---------------------------------------------------------------- lighting
 local function setupLighting()
-	Lighting.ClockTime = 0.5
-	Lighting.Brightness = 0.6
+	-- 03:00: the moon stands at about 45 degrees, so its cold light throws long shadows.
+	Lighting.ClockTime = 3
+	Lighting.Brightness = 1.05
+	Lighting.ColorShift_Top = Color3.fromRGB(130, 155, 225)
+	Lighting.ColorShift_Bottom = Color3.fromRGB(20, 24, 40)
+	Lighting.GeographicLatitude = 30
+	-- A large moon and a few stars (the Sky object of the template, or a new one).
+	local sky = Lighting:FindFirstChildOfClass("Sky") or Instance.new("Sky")
+	sky.CelestialBodiesShown = true
+	sky.MoonAngularSize = 16
+	sky.StarCount = 2500
+	sky.Parent = Lighting
 	Lighting.Ambient = Color3.fromRGB(40, 42, 54)
 	Lighting.OutdoorAmbient = Color3.fromRGB(72, 76, 98)
 	Lighting.EnvironmentDiffuseScale = 0.2
@@ -4510,11 +4520,15 @@ local SKY = {
 		Clock = 18.75, Brightness = 1.1, Ambient = rgb(66, 58, 70), Outdoor = rgb(120, 100, 112),
 		Fog = rgb(72, 56, 68), FogStart = 70, FogEnd = 420, AtmoColor = rgb(150, 108, 106), AtmoDecay = rgb(96, 62, 82),
 		Density = 0.3, Haze = 1.8, Exposure = 0, Tint = rgb(255, 226, 210), Saturation = -0.15,
+		Shift = rgb(255, 170, 125),
 	},
+	-- Night: moonlight at 03:00 (cold blue, long shadows), a little less haze so the
+	-- moon shows through.
 	[1] = {
-		Clock = 24.5, Brightness = 0.6, Ambient = rgb(40, 42, 54), Outdoor = rgb(72, 76, 98),
-		Fog = rgb(12, 14, 20), FogStart = 40, FogEnd = 240, AtmoColor = rgb(24, 26, 34), AtmoDecay = rgb(10, 10, 16),
-		Density = 0.38, Haze = 1.4, Exposure = -0.25, Tint = rgb(205, 214, 235), Saturation = -0.35,
+		Clock = 27, Brightness = 1.05, Ambient = rgb(40, 42, 56), Outdoor = rgb(70, 78, 106),
+		Fog = rgb(12, 14, 22), FogStart = 40, FogEnd = 250, AtmoColor = rgb(26, 30, 42), AtmoDecay = rgb(12, 12, 20),
+		Density = 0.34, Haze = 1.1, Exposure = -0.25, Tint = rgb(200, 212, 240), Saturation = -0.35,
+		Shift = rgb(130, 155, 225),
 	},
 }
 function WorldBuilder.SetSky(a: number)
@@ -4534,6 +4548,7 @@ function WorldBuilder.SetSky(a: number)
 	Lighting.FogStart = num("FogStart")
 	Lighting.FogEnd = num("FogEnd")
 	Lighting.ExposureCompensation = num("Exposure")
+	Lighting.ColorShift_Top = col("Shift")
 	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
 	if atmo then
 		atmo.Color = col("AtmoColor")
@@ -6101,6 +6116,7 @@ function WorldBuilder.Ensure(day)
 	local root = workspace:FindFirstChild(WORLD_NAME)
 	if root and root:GetAttribute("BuildVersion") == BUILD_VERSION then
 		hideSpawns()
+		setupLighting() -- lighting lives outside the world folder: always set it
 		return refs(root)
 	end
 	return WorldBuilder.Build(day)

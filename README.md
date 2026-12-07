@@ -327,3 +327,4 @@ Nur Atmosphäre. Die Figuren sind keine Pickups, verfolgen niemanden und blockie
   - **Bedienung:** Controller: Stick/Steuerkreuz blättert, LB/RB wechselt den Stapel, A dreht um, B schließt. Tastatur: A/D oder Pfeile, Tab oder 1–3, Leertaste, Q. Maus: Pfeile, Mausrad, Klick auf die Karte. Handy: wischen, tippen. Die Spielfigur steht still, solange der PC offen ist.
   - Die 3D-Modelle legt der Server beim Start in `ReplicatedStorage.GarbageMan.CardModels` ab.
 - **Flutlicht:** vier Masten mit je zwei Strahlern in den Ecken des Depothofs (die beiden nördlichen werfen Schatten) und zwei Masten an den hinteren Ecken der Müllgrube.
+- **Mondlicht (Build 29):** Nachts steht ein großer Mond etwa 45° hoch am Himmel (Uhrzeit 03:00, 2500 Sterne). Sein kaltes, bläuliches Licht wirft lange Schatten; der Dunst ist etwas dünner, damit er durchscheint. In der Dämmerung im Depot ist das Licht warm-orange und geht beim Losfahren ins Mondlicht über.

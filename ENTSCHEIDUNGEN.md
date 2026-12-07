@@ -104,4 +104,5 @@ Details: [ZEITABLAUF.md](ZEITABLAUF.md). Uhr, Zeitraffer und Wochentage sind noc
 | V10 | **Hausnummern** in Fahrtrichtung von 1 bis 10 (Build 27). Die alte Folge 3, 5 … 12 … 4 stammte von der geraden Straße mit zwei Seiten. |
 | V11 | **PC als Karten statt Terminal** (Build 28): Stapel FILES (eine Karte pro Anomalie-Art mit drehendem 3D-Bild der wahren Gestalt, Silhouette bis eingedämmt, „?“ bis gesehen), INCIDENTS (eine Karte pro Fund) und RUN (Run, jeder Tag, Verwarnungen). Mit Controller blätterbar; Karte umdrehen zeigt die Rückseite mit Details. |
 | V12 | **Flutlicht in der Deponie** (Build 28): vier Masten in den Hofecken, zwei am Müllberg. |
+| V13 | **Mondlicht** (Build 29): Die Nacht steht auf 03:00, der Mond etwa 45° hoch und groß am Himmel, mit kaltem, bläulichem Licht und langen Schatten. In der Dämmerung ist das Licht warm-orange. |
 
