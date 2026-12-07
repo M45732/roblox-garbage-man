@@ -1,0 +1,2022 @@
+-- GarbageManClient: HUD, shop window, scanner readout, subtitles, sounds and visual
+-- effects. Shows server state only; every gameplay action goes through server-validated
+-- ProximityPrompts or the Request remote.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local CollectionService = game:GetService("CollectionService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
+local ContextActionService = game:GetService("ContextActionService")
+local SoundService = game:GetService("SoundService")
+local Debris = game:GetService("Debris")
+
+local player = Players.LocalPlayer
+local GM = ReplicatedStorage:WaitForChild("GarbageMan")
+local Remotes = GM:WaitForChild("Remotes")
+local Shared = GM:WaitForChild("Shared")
+local Sounds = require(Shared:WaitForChild("Sounds"))
+local ScannerCatalog = require(Shared:WaitForChild("ScannerCatalog"))
+local Layout = require(Shared:WaitForChild("Layout"))
+local HomeCatalog = require(Shared:WaitForChild("HomeCatalog"))
+local StateEvent = Remotes:WaitForChild("State")
+local FxEvent = Remotes:WaitForChild("Fx")
+local RequestEvent = Remotes:WaitForChild("Request")
+
+local current = nil
+local introShownFor = nil
+
+---------------------------------------------------------------- UI helpers
+local gui = Instance.new("ScreenGui")
+gui.Name = "GarbageManHUD"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function make(class, parent, props)
+	local o = Instance.new(class)
+	for k, v in props do
+		(o :: any)[k] = v
+	end
+	o.Parent = parent
+	return o
+end
+
+local function text(parent, name, props)
+	local t = make("TextLabel", parent, {
+		Name = name,
+		BackgroundTransparency = 1,
+		TextColor3 = Color3.fromRGB(236, 228, 210),
+		Font = Enum.Font.Gotham,
+		TextScaled = true,
+		TextWrapped = true,
+	})
+	for k, v in props do
+		(t :: any)[k] = v
+	end
+	return t
+end
+
+local function maxText(t, n)
+	make("UITextSizeConstraint", t, { MaxTextSize = n, MinTextSize = 9 })
+end
+
+local function corner(f, r)
+	make("UICorner", f, { CornerRadius = UDim.new(0, r) })
+end
+
+local function pad(f, px)
+	make("UIPadding", f, {
+		PaddingLeft = UDim.new(0, px),
+		PaddingRight = UDim.new(0, px),
+		PaddingTop = UDim.new(0, px),
+		PaddingBottom = UDim.new(0, px),
+	})
+end
+
+local function button(parent, name, label, color, order)
+	local b = make("TextButton", parent, {
+		Name = name,
+		LayoutOrder = order or 0,
+		Size = UDim2.new(0, 230, 0, 50),
+		BackgroundColor3 = color,
+		Text = label,
+		TextColor3 = Color3.new(1, 1, 1),
+		Font = Enum.Font.GothamBold,
+		TextScaled = true,
+		AutoButtonColor = true,
+	})
+	corner(b, 8)
+	pad(b, 9)
+	return b
+end
+
+---------------------------------------------------------------- HUD
+local title = text(gui, "Title", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.36),
+	Size = UDim2.fromScale(0.86, 0.11),
+	Font = Enum.Font.GothamBlack,
+	TextTransparency = 1,
+	TextStrokeTransparency = 1,
+})
+local hint = text(gui, "Hint", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.48),
+	Size = UDim2.fromScale(0.8, 0.055),
+	Font = Enum.Font.GothamMedium,
+	TextTransparency = 1,
+	TextStrokeTransparency = 1,
+})
+maxText(hint, 34)
+
+local objective = make("Frame", gui, {
+	Name = "Objective",
+	Position = UDim2.new(0, 16, 0, 64),
+	Size = UDim2.new(0.44, 0, 0, 60),
+	BackgroundColor3 = Color3.new(0, 0, 0),
+	BackgroundTransparency = 0.4,
+	Visible = false,
+})
+corner(objective, 8)
+pad(objective, 10)
+make("UISizeConstraint", objective, { MaxSize = Vector2.new(520, 80) })
+local objText = text(objective, "Text", { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Left })
+maxText(objText, 20)
+
+local stopLabel = text(gui, "Stop", {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -16, 0, 64),
+	Size = UDim2.new(0, 230, 0, 30),
+	Font = Enum.Font.GothamBold,
+	TextXAlignment = Enum.TextXAlignment.Right,
+	TextColor3 = Color3.fromRGB(230, 190, 110),
+	Visible = false,
+})
+maxText(stopLabel, 20)
+
+local walletLabel = text(gui, "Wallet", {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -16, 0, 96),
+	Size = UDim2.new(0, 230, 0, 24),
+	Font = Enum.Font.GothamBold,
+	TextXAlignment = Enum.TextXAlignment.Right,
+	TextColor3 = Color3.fromRGB(150, 220, 150),
+	Visible = false,
+})
+maxText(walletLabel, 18)
+
+-- Route progress: ● done, ◉ here / next, ○ still to come.
+local progressLabel = text(gui, "Progress", {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -16, 0, 146),
+	Size = UDim2.new(0, 260, 0, 18),
+	Font = Enum.Font.GothamBold,
+	TextXAlignment = Enum.TextXAlignment.Right,
+	TextColor3 = Color3.fromRGB(230, 190, 110),
+	Visible = false,
+})
+maxText(progressLabel, 15)
+
+-- Full-screen fade for getting in and out of the cab.
+local fade = make("Frame", gui, {
+	Name = "Fade",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = Color3.new(0, 0, 0),
+	BackgroundTransparency = 1,
+	ZIndex = 50,
+})
+-- Red flash for the jumpscares at home.
+local scareFlash = make("Frame", gui, {
+	Name = "ScareFlash",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = Color3.fromRGB(150, 0, 0),
+	BackgroundTransparency = 1,
+	ZIndex = 49,
+})
+-- The night at home: what followed you, how to counter it, time until you fall asleep.
+local homePanel = make("Frame", gui, {
+	Name = "HomePanel",
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -16, 0, 90),
+	Size = UDim2.new(0, 360, 0, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
+	BackgroundColor3 = Color3.fromRGB(10, 12, 16),
+	BackgroundTransparency = 0.25,
+	Visible = false,
+})
+corner(homePanel, 8)
+make("UIPadding", homePanel, {
+	PaddingTop = UDim.new(0, 8),
+	PaddingBottom = UDim.new(0, 8),
+	PaddingLeft = UDim.new(0, 10),
+	PaddingRight = UDim.new(0, 10),
+})
+make("UIListLayout", homePanel, { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4) })
+local homeHeader = text(homePanel, "Header", {
+	LayoutOrder = 0,
+	Size = UDim2.new(1, 0, 0, 22),
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Font = Enum.Font.GothamBlack,
+	TextColor3 = Color3.fromRGB(235, 205, 120),
+	Text = "TONIGHT AT HOME",
+})
+maxText(homeHeader, 16)
+local homeRowsKey = ""
+
+-- Fear meter ("NERVES") and torch battery, top left under the objective.
+local nerves = make("Frame", gui, {
+	Name = "Nerves",
+	Position = UDim2.new(0, 16, 0, 132),
+	Size = UDim2.new(0, 230, 0, 40),
+	BackgroundTransparency = 1,
+	Visible = false,
+})
+local nervesLabel = text(nerves, "Label", { Size = UDim2.new(0, 70, 0, 14), Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, Text = "NERVES", TextColor3 = Color3.fromRGB(220, 200, 180) })
+maxText(nervesLabel, 12)
+local nervesBg = make("Frame", nerves, { Position = UDim2.new(0, 70, 0, 3), Size = UDim2.new(1, -70, 0, 9), BackgroundColor3 = Color3.fromRGB(30, 30, 34), BorderSizePixel = 0 })
+corner(nervesBg, 4)
+local nervesFill = make("Frame", nervesBg, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(200, 160, 90), BorderSizePixel = 0 })
+corner(nervesFill, 4)
+local torchLabel = text(nerves, "Torch", { Position = UDim2.new(0, 0, 0, 20), Size = UDim2.new(1, 0, 0, 16), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamMedium, TextColor3 = Color3.fromRGB(230, 220, 180) })
+maxText(torchLabel, 13)
+
+-- Fear vignette: dark edges that close in as the meter fills.
+local vignette = make("CanvasGroup", gui, { Name = "Vignette", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 40 })
+for _, spec in { { UDim2.new(1, 0, 0.3, 0), UDim2.fromScale(0, 0), 90 }, { UDim2.new(1, 0, 0.3, 0), UDim2.fromScale(0, 0.7), -90 }, { UDim2.new(0.25, 0, 1, 0), UDim2.fromScale(0, 0), 0 }, { UDim2.new(0.25, 0, 1, 0), UDim2.fromScale(0.75, 0), 180 } } do
+	local edge = make("Frame", vignette, { Size = spec[1], Position = spec[2], BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0 })
+	make("UIGradient", edge, { Rotation = spec[3], Transparency = NumberSequence.new(0, 1) })
+end
+local frozenText = text(gui, "Frozen", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.42),
+	Size = UDim2.fromScale(0.7, 0.08),
+	Font = Enum.Font.GothamBlack,
+	TextColor3 = Color3.fromRGB(230, 220, 210),
+	Visible = false,
+	ZIndex = 45,
+})
+maxText(frozenText, 34)
+
+local function blink(hold: number?)
+	TweenService:Create(fade, TweenInfo.new(0.18), { BackgroundTransparency = 0 }):Play()
+	task.delay(0.18 + (hold or 0.15), function()
+		TweenService:Create(fade, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
+	end)
+end
+
+local crewLabel = text(gui, "Crew", {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -16, 0, 122),
+	Size = UDim2.new(0, 260, 0, 20),
+	Font = Enum.Font.GothamMedium,
+	TextXAlignment = Enum.TextXAlignment.Right,
+	TextColor3 = Color3.fromRGB(180, 200, 220),
+	Visible = false,
+})
+maxText(crewLabel, 15)
+
+-- Coach tip (tutorial): shown once when the crew arrives at a stop that has one.
+local tipFrame = make("Frame", gui, {
+	Name = "Tip",
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 136),
+	Size = UDim2.new(0.6, 0, 0, 56),
+	BackgroundColor3 = Color3.fromRGB(20, 34, 30),
+	BackgroundTransparency = 0.15,
+	Visible = false,
+})
+corner(tipFrame, 8)
+pad(tipFrame, 8)
+make("UISizeConstraint", tipFrame, { MaxSize = Vector2.new(640, 80) })
+local tipText = text(tipFrame, "Text", { Size = UDim2.fromScale(1, 1), Font = Enum.Font.GothamMedium, TextColor3 = Color3.fromRGB(200, 240, 210) })
+maxText(tipText, 18)
+local tipShownFor = nil
+local tipToken = 0
+
+local subFrame = make("Frame", gui, {
+	Name = "Subtitle",
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -140),
+	Size = UDim2.new(0.72, 0, 0, 42),
+	BackgroundColor3 = Color3.new(0, 0, 0),
+	BackgroundTransparency = 0.45,
+	Visible = false,
+})
+corner(subFrame, 6)
+pad(subFrame, 6)
+local subText = text(subFrame, "Text", { Size = UDim2.fromScale(1, 1), Font = Enum.Font.GothamMedium })
+maxText(subText, 22)
+
+-- Scanner readout (above the subtitles)
+local readout = make("Frame", gui, {
+	Name = "Readout",
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -192),
+	Size = UDim2.new(0, 340, 0, 74),
+	BackgroundColor3 = Color3.fromRGB(10, 14, 12),
+	BackgroundTransparency = 0.15,
+	Visible = false,
+})
+corner(readout, 8)
+pad(readout, 8)
+local readoutName = text(readout, "Name", { Size = UDim2.new(1, 0, 0, 20), Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left })
+maxText(readoutName, 16)
+local readoutValue = text(readout, "Value", { Position = UDim2.new(0, 0, 0, 22), Size = UDim2.new(1, 0, 0, 26), Font = Enum.Font.GothamBlack })
+maxText(readoutValue, 22)
+local readoutBarBg = make("Frame", readout, { Position = UDim2.new(0, 0, 1, -6), Size = UDim2.new(1, 0, 0, 5), BackgroundColor3 = Color3.fromRGB(40, 44, 42), BorderSizePixel = 0 })
+local readoutBar = make("Frame", readoutBarBg, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(120, 255, 90), BorderSizePixel = 0 })
+
+---------------------------------------------------------------- shift report
+local report = make("Frame", gui, {
+	Name = "Report",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.new(0.92, 0, 0, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
+	BackgroundColor3 = Color3.fromRGB(12, 12, 14),
+	BackgroundTransparency = 0.08,
+	Visible = false,
+})
+corner(report, 12)
+pad(report, 18)
+local reportScale = make("UIScale", report, { Scale = 1 })
+
+-- Shrink panels on short screens (phones in landscape) so the buttons stay reachable.
+local function fitPanel(panel: GuiObject, scale: UIScale)
+	local viewport = workspace.CurrentCamera.ViewportSize
+	local natural = panel.AbsoluteSize.Y / math.max(scale.Scale, 0.01)
+	if natural > 0 then
+		scale.Scale = math.clamp((viewport.Y - 24) / natural, 0.45, 1)
+	end
+end
+make("UISizeConstraint", report, { MaxSize = Vector2.new(700, 640) })
+make("UIListLayout", report, {
+	Padding = UDim.new(0, 8),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+})
+local reportTitle = text(report, "Title", {
+	LayoutOrder = 1,
+	Size = UDim2.new(1, 0, 0, 50),
+	Font = Enum.Font.GothamBlack,
+	TextColor3 = Color3.fromRGB(240, 196, 90),
+})
+local reportSub = text(report, "Sub", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 22) })
+maxText(reportSub, 18)
+local rowsFrame = make("Frame", report, { Name = "Rows", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 5 * 36), BackgroundTransparency = 1 })
+make("UIListLayout", rowsFrame, { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder })
+local summary = text(report, "Summary", { LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 44) })
+maxText(summary, 18)
+local payText = text(report, "Pay", { LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 30), Font = Enum.Font.GothamBold, TextColor3 = Color3.fromRGB(150, 220, 150) })
+maxText(payText, 22)
+local noteText = text(report, "Note", { LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 22), TextColor3 = Color3.fromRGB(190, 180, 160), Visible = false })
+maxText(noteText, 16)
+local buttonRow = make("Frame", report, { Name = "Buttons", LayoutOrder = 7, Size = UDim2.new(1, 0, 0, 50), BackgroundTransparency = 1 })
+make("UIListLayout", buttonRow, {
+	FillDirection = Enum.FillDirection.Horizontal,
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	Padding = UDim.new(0, 12),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+})
+local continueButton = button(buttonRow, "Continue", "Continue to Day 2", Color3.fromRGB(60, 140, 70), 1)
+local replayButton = button(buttonRow, "Replay", "Replay Day 1", Color3.fromRGB(200, 110, 30), 2)
+local newGameButton = button(buttonRow, "NewGame", "New run from Day 1", Color3.fromRGB(90, 90, 100), 3)
+
+---------------------------------------------------------------- shop window
+local shop = make("Frame", gui, {
+	Name = "Shop",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.new(0.92, 0, 0, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
+	BackgroundColor3 = Color3.fromRGB(16, 20, 18),
+	BackgroundTransparency = 0.05,
+	Visible = false,
+})
+corner(shop, 12)
+pad(shop, 16)
+local shopScale = make("UIScale", shop, { Scale = 1 })
+make("UISizeConstraint", shop, { MaxSize = Vector2.new(640, 640) })
+make("UIListLayout", shop, { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center })
+text(shop, "Title", { LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 36), Font = Enum.Font.GothamBlack, Text = "SUPPLY COUNTER", TextColor3 = Color3.fromRGB(230, 220, 170) })
+local shopInfo = text(shop, "Info", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 40) })
+maxText(shopInfo, 17)
+local grid = make("Frame", shop, { Name = "Grid", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 2 * 132 + 8), BackgroundTransparency = 1 })
+make("UIGridLayout", grid, { CellSize = UDim2.new(0.5, -4, 0, 132), CellPadding = UDim2.new(0, 8, 0, 8), SortOrder = Enum.SortOrder.LayoutOrder })
+local cards = {}
+for order, id in ScannerCatalog.Order do
+	local item = ScannerCatalog.Items[id]
+	local card = make("Frame", grid, { Name = id, LayoutOrder = order, BackgroundColor3 = Color3.fromRGB(32, 36, 34) })
+	corner(card, 8)
+	pad(card, 8)
+	make("Frame", card, { Name = "Swatch", Size = UDim2.new(0, 6, 1, 0), BackgroundColor3 = item.Color, BorderSizePixel = 0 })
+	local name = text(card, "Name", { Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(1, -70, 0, 22), Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, Text = item.Name })
+	maxText(name, 18)
+	local reads = text(card, "Reads", { Position = UDim2.new(0, 12, 0, 22), Size = UDim2.new(1, -70, 0, 18), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = item.Screen, Text = "Reads: " .. item.Detects })
+	maxText(reads, 14)
+	local blurb = text(card, "Blurb", { Position = UDim2.new(0, 12, 0, 42), Size = UDim2.new(1, -70, 0, 32), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = Color3.fromRGB(190, 190, 180), Text = item.Blurb })
+	maxText(blurb, 13)
+	local examples = text(card, "Examples", { Position = UDim2.new(0, 12, 0, 76), Size = UDim2.new(1, -150, 0, 30), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Font = Enum.Font.GothamMedium, TextColor3 = Color3.fromRGB(150, 200, 170), Text = item.Examples or "" })
+	maxText(examples, 12)
+	-- Small turning 3D model of the scanner (same shape as the tool: body, screen, probe).
+	local vp = make("ViewportFrame", card, {
+		Name = "Icon",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 0, 0, 0),
+		Size = UDim2.new(0, 58, 0, 58),
+		BackgroundColor3 = Color3.fromRGB(20, 24, 22),
+		Ambient = Color3.fromRGB(170, 170, 170),
+		LightColor = Color3.fromRGB(255, 255, 255),
+	})
+	corner(vp, 6)
+	local model = Instance.new("Model")
+	local function iconPart(size, cf, color, material)
+		return make("Part", model, { Size = size, CFrame = cf, Color = color, Material = material or Enum.Material.SmoothPlastic, Anchored = true })
+	end
+	iconPart(Vector3.new(1, 0.5, 1.8), CFrame.new(), item.Color)
+	iconPart(Vector3.new(0.7, 0.06, 0.8), CFrame.new(0, 0.27, -0.3), item.Screen, Enum.Material.Neon)
+	iconPart(Vector3.new(0.18, 0.18, 0.9), CFrame.new(0, 0, -1.3), Color3.fromRGB(60, 60, 64))
+	model.Parent = vp
+	local cam = make("Camera", vp, { CFrame = CFrame.lookAt(Vector3.new(2.2, 1.8, 1.6), Vector3.zero), FieldOfView = 40 })
+	vp.CurrentCamera = cam
+	task.spawn(function()
+		local a = order
+		while model.Parent do
+			a += 0.03
+			model:PivotTo(CFrame.Angles(0, a, 0))
+			task.wait(1 / 30)
+		end
+	end)
+	local buy = make("TextButton", card, {
+		Name = "Buy",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.new(0, 130, 0, 36),
+		BackgroundColor3 = Color3.fromRGB(60, 140, 70),
+		TextColor3 = Color3.new(1, 1, 1),
+		Font = Enum.Font.GothamBold,
+		TextScaled = true,
+		Text = string.format("Buy  $%d", item.Price),
+	})
+	corner(buy, 6)
+	pad(buy, 7)
+	buy.Activated:Connect(function()
+		if buy.Active then
+			buy.Active = false
+			RequestEvent:FireServer("Buy", id)
+			task.delay(1, function()
+				buy.Active = true
+			end)
+		end
+	end)
+	cards[id] = { Card = card, Buy = buy }
+end
+local shopNote = text(shop, "Note", { LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 20), TextColor3 = Color3.fromRGB(180, 175, 160), Text = "Equip a scanner (1–4 or tap it), then use it next to a pickup." })
+maxText(shopNote, 14)
+local closeButton = button(shop, "Close", "Close", Color3.fromRGB(90, 90, 100), 5)
+
+---------------------------------------------------------------- subtitles & sound
+local subToken = 0
+local function subtitle(msg: string, duration: number?)
+	subToken += 1
+	local my = subToken
+	subText.Text = msg
+	subFrame.Visible = true
+	task.delay(duration or 3.4, function()
+		if subToken == my then
+			subFrame.Visible = false
+		end
+	end)
+end
+
+-- Mixer groups (Sounds.Groups); GM_Houses may already exist from the server.
+local groups = {}
+for name, vol in (Sounds.Groups or {}) do
+	local g = SoundService:FindFirstChild(name) or Instance.new("SoundGroup")
+	g.Name = name
+	g.Volume = vol
+	g.Parent = SoundService
+	groups[name] = g
+end
+local TRUCK_SOUNDS = { [Sounds.EngineStart] = true, [Sounds.EngineStop] = true, [Sounds.EngineLoop] = true }
+
+local function playAt(part: Instance?, id: string?, volume: number?, life: number?)
+	if not id or id == "" then
+		return nil
+	end
+	local s = Instance.new("Sound")
+	s.SoundId = id
+	s.Volume = volume or 0.8
+	s.SoundGroup = groups[if TRUCK_SOUNDS[id] then "GM_Truck" else "GM_Effects"]
+	s.RollOffMinDistance = 6
+	s.RollOffMaxDistance = 90
+	s.Parent = if part and part.Parent then part else SoundService
+	local trim = Sounds.Trim and Sounds.Trim[id]
+	if trim then
+		s.TimePosition = trim.Start
+		life = trim.Length
+		-- Fade out the cut so long clips do not end with a click.
+		task.delay(math.max(trim.Length - 0.3, 0), function()
+			if s.Parent then
+				TweenService:Create(s, TweenInfo.new(0.3), { Volume = 0 }):Play()
+			end
+		end)
+	end
+	s:Play()
+	Debris:AddItem(s, life or 6)
+	return s
+end
+
+local function play2D(id: string?, volume: number?)
+	return playAt(nil, id, volume)
+end
+
+local function beepPattern(part: Instance?)
+	task.spawn(function()
+		for _ = 1, 3 do
+			playAt(part, Sounds.Beep, 0.9, 2)
+			task.wait(0.5)
+		end
+	end)
+end
+
+local function shake(duration: number, strength: number)
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if not hum then
+		return
+	end
+	task.spawn(function()
+		local t0 = os.clock()
+		while os.clock() - t0 < duration do
+			hum.CameraOffset = Vector3.new((math.random() - 0.5) * strength, (math.random() - 0.5) * strength, 0)
+			task.wait(0.03)
+		end
+		hum.CameraOffset = Vector3.zero
+	end)
+end
+
+-- Ambience and the engine idle loop (silent while their ids are empty).
+local ambience
+if Sounds.Ambience ~= "" then
+	ambience = make("Sound", SoundService, { Name = "GMAmbience", SoundId = Sounds.Ambience, Looped = true, Volume = 0.35, SoundGroup = groups.GM_Ambience })
+	ambience:Play()
+end
+local engineLoop: Sound? = nil
+local function setEngineLoop(on: boolean, part: Instance?)
+	-- Duck the night ambience while the engine runs.
+	local amb = groups.GM_Ambience
+	if amb then
+		local base = (Sounds.Groups and Sounds.Groups.GM_Ambience) or 1
+		TweenService:Create(amb, TweenInfo.new(1.2), { Volume = if on then base * 0.35 else base }):Play()
+	end
+	if on and Sounds.EngineLoop ~= "" and part then
+		if not engineLoop then
+			engineLoop = make("Sound", part, { Name = "EngineLoop", SoundId = Sounds.EngineLoop, Looped = true, Volume = 0.5, RollOffMaxDistance = 120, SoundGroup = groups.GM_Truck })
+		end
+		engineLoop.Parent = part
+		engineLoop:Play()
+	elseif engineLoop then
+		engineLoop:Stop()
+	end
+end
+
+---------------------------------------------------------------- state rendering
+local function fadeText(obj: TextLabel, to: number, time: number)
+	TweenService:Create(obj, TweenInfo.new(time), {
+		TextTransparency = to,
+		TextStrokeTransparency = if to < 1 then 0.5 else 1,
+	}):Play()
+end
+
+local function playIntro(s)
+	introShownFor = s.RunId
+	local myRun = s.RunId
+	local function stillHere()
+		return current ~= nil and current.RunId == myRun
+	end
+	title.Text = s.Title
+	fadeText(title, 0, 0.8)
+	task.wait(3)
+	fadeText(title, 1, 0.6)
+	task.wait(0.6)
+	for _, h in s.Hints do
+		if not stillHere() then
+			break
+		end
+		hint.Text = h
+		fadeText(hint, 0, 0.5)
+		task.wait(2.4)
+		fadeText(hint, 1, 0.5)
+		task.wait(0.6)
+	end
+end
+
+-- "$12" / "-$12" (the wallet can go below zero after a repair).
+local function money(n: number?): string
+	n = n or 0
+	return if n < 0 then string.format("-$%d", -n) else string.format("$%d", n)
+end
+
+local function objectiveFor(s): string?
+	if s.Phase == "Depot" and (s.Shaken or 1) > 1 and (s.RepairDue or 0) <= 0 and not s.ShopOpen then
+		return string.format("You slept badly: your nerves fray faster today (x%.2g). Board the truck at the cab door.", s.Shaken)
+	end
+	if s.Phase == "Depot" then
+		if (s.RepairDue or 0) > 0 then
+			return string.format("Something tore the compactor open overnight. Repair it at the truck's rear (%s) before the route.", money(s.RepairDue))
+		end
+		if s.ShopOpen then
+			return "Supply counter is open (left of the yard). Then board the truck at the cab door."
+		end
+		return "Board the truck: use the cab door to start the route."
+	elseif s.Phase == "Driving" then
+		return if s.Target == "Depot" then "Returning to the depot…" else ("Driving to stop " .. tostring(s.Target) .. "…")
+	elseif s.Phase == "AtStop" then
+		local head = string.format("Stop %d/%d — %s. ", s.StopIndex, s.StopCount, s.Address or "?")
+		local extra = if (s.ExtrasHere or 0) > 0 then string.format("  (+%d extra pickup%s nearby on foot)", s.ExtrasHere, if s.ExtrasHere == 1 then "" else "s") else ""
+		if not s.PickedUp then
+			return head .. "Inspect the pickup, then lift it." .. extra
+		elseif not s.Decided then
+			if s.CarrierId and s.CarrierId ~= player.UserId then
+				return head .. string.format("%s carries the pickup. Talk it through: Compact or Quarantine?", s.CarrierName or "Your partner")
+			end
+			return head .. "At the truck's rear: Compact, or Quarantine (lockers on both sides)."
+		elseif s.StopIndex >= s.StopCount then
+			return head .. "Back to the cab. Return to the depot." .. extra
+		end
+		return head .. "Back to the cab. Drive to the next stop." .. extra
+	elseif s.Phase == "Return" then
+		return "Walk to the quarantine window. Then clock out at the time clock."
+	elseif s.Phase == "Home" and s.Home and not s.Home.Ending then
+		if #s.Home.Threats == 0 then
+			return "Night at home. Nothing followed you tonight. Go to bed."
+		end
+		return "Night at home. Something followed you: find it, counter it (list on the right), then go to bed."
+	end
+	return nil
+end
+
+local VERDICTS = {
+	["Correct"] = { "COMPACTED · OK", "#b8c8b0" },
+	["Secured"] = { "QUARANTINED · SECURED", "#7fd18b" },
+	["False alarm"] = { "QUARANTINED · FALSE ALARM", "#e0b040" },
+	["Anomaly compacted"] = { "COMPACTED · ANOMALY", "#e05a40" },
+	["Missed"] = { "NOT COLLECTED", "#8a8a8a" },
+}
+
+local reportToken = 0
+local function fillReport(s)
+	local r = s.Settlement
+	reportTitle.Text = string.format("DAY %d COMPLETE", r.Day)
+	reportSub.Text = "Shift report — " .. r.Street
+	for _, c in rowsFrame:GetChildren() do
+		if c:IsA("TextLabel") then
+			c:Destroy()
+		end
+	end
+	rowsFrame.Size = UDim2.new(1, 0, 0, #r.Rows * 28)
+	reportToken += 1
+	local myReport = reportToken
+	for i, row in r.Rows do
+		local v = VERDICTS[row.Verdict] or { row.Verdict, "#ffffff" }
+		local t = text(rowsFrame, "Row" .. i, {
+			LayoutOrder = i,
+			Size = UDim2.new(1, 0, 0, 24),
+			RichText = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Text = string.format('<b>%s</b> · %s — %s  →  <font color="%s">%s</font>', if row.Extra then "Extra" else ("Stop " .. tostring(row.Stop)), row.Address, row.Label, v[2], v[1]),
+		})
+		maxText(t, 15)
+		-- Stamped in one after another.
+		t.TextTransparency = 1
+		task.delay(0.35 + i * 0.22, function()
+			if reportToken == myReport and t.Parent then
+				t.TextTransparency = 0
+				playAt(nil, Sounds.Buy, 0.25, 1)
+			end
+		end)
+	end
+	summary.Text = string.format(
+		"Anomalies secured: %d / %d     False alarms: %d     Anomalies compacted: %d",
+		r.Secured,
+		r.Anomalies,
+		r.FalseAlarms,
+		r.Compacted
+	)
+	if r.Run and r.Run.Days > 1 then
+		summary.Text ..= string.format("\nRun so far (%d days): %d / %d anomalies secured · $%d earned", r.Run.Days, r.Run.Secured, r.Run.Anomalies, r.Run.Pay)
+	end
+	payText.Text = string.format(
+		"Shift pay: $%d  (base $%d, bonus +$%d, deductions -$%d)  ·  Wallet: %s",
+		r.Pay.Total,
+		r.Pay.Base,
+		r.Pay.Bonus,
+		-r.Pay.Penalty,
+		money(r.Wallet or s.Wallet or 0)
+	)
+	continueButton.Visible = s.HasNextDay
+	continueButton.Text = string.format("Continue to Day %d", r.Day + 1)
+	replayButton.Text = string.format("Replay Day %d", r.Day)
+	newGameButton.Visible = not s.HasNextDay
+	noteText.Visible = true
+	noteText.Text = if s.HasNextDay
+		then "Your wallet carries over. The supply counter opens before tomorrow's route."
+		else string.format("Day %d is not built yet. Replay keeps the money you had this morning.", r.Day + 1)
+	if (r.Escaped or 0) > 0 then
+		noteText.Text = string.format("%d compacted anomal%s broke out overnight%s. ", r.Escaped, if r.Escaped == 1 then "y" else "ies", if (r.RepairTomorrow or 0) > 0 then string.format(" — the compactor repair tomorrow costs %s", money(r.RepairTomorrow)) else "") .. noteText.Text
+	end
+	if r.EndedEarly then
+		noteText.Text = string.format("You blacked out — %d stop%s never collected. Everything before that counts. ", r.Missed or 0, if r.Missed == 1 then " was" else "s were") .. noteText.Text
+	end
+	if (r.ExtrasCollected or 0) > 0 then
+		summary.Text ..= string.format("\nExtra pickups collected on foot: %d", r.ExtrasCollected)
+	end
+	if r.Home and r.Home.Threats > 0 then
+		summary.Text ..= string.format("\nNight at home: %d / %d countered ($%d spent)", r.Home.Countered, r.Home.Threats, r.Home.Spent)
+		if #r.Home.Unresolved > 0 then
+			noteText.Text = string.format("Not countered at home: %s.%s ", table.concat(r.Home.Unresolved, ", "), if s.HasNextDay then string.format(" You slept badly: nerves fray faster tomorrow (x%.2g).", r.Home.Shaken) else "") .. noteText.Text
+		end
+	end
+	for _, b in { continueButton, replayButton, newGameButton } do
+		b.Active = true
+		b.AutoButtonColor = true
+	end
+end
+
+local function setJumping(enabled: boolean)
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, enabled)
+	end
+end
+
+local function closeShop()
+	if shop.Visible then
+		shop.Visible = false
+		if GuiService.SelectedObject and GuiService.SelectedObject:IsDescendantOf(shop) then
+			GuiService.SelectedObject = nil
+		end
+	end
+end
+
+local function renderShop(s)
+	shopInfo.Text = string.format("Wallet: %s     One charge per scanner per night. Each reads only one kind of anomaly.", money(s.Wallet))
+	for id, c in cards do
+		local item = ScannerCatalog.Items[id]
+		local own = s.Owned and s.Owned[id]
+		if own then
+			c.Buy.Text = "Owned"
+			c.Buy.BackgroundColor3 = Color3.fromRGB(70, 74, 72)
+			c.Buy.AutoButtonColor = false
+		elseif (s.Wallet or 0) < item.Price then
+			c.Buy.Text = string.format("$%d — short", item.Price)
+			c.Buy.BackgroundColor3 = Color3.fromRGB(110, 60, 50)
+			c.Buy.AutoButtonColor = false
+		else
+			c.Buy.Text = string.format("Buy  $%d", item.Price)
+			c.Buy.BackgroundColor3 = Color3.fromRGB(60, 140, 70)
+			c.Buy.AutoButtonColor = true
+		end
+	end
+end
+
+local shopVisited = false -- the guide arrows lead to the counter until the shop was opened once
+
+local function openShop()
+	if not current or not current.ShopOpen then
+		return
+	end
+	shopVisited = true
+	renderShop(current)
+	shop.Visible = true
+	task.defer(fitPanel, shop, shopScale)
+	if UserInputService.GamepadEnabled then
+		GuiService.SelectedObject = cards[ScannerCatalog.Order[1]].Buy
+	end
+end
+
+local function render(s)
+	current = s
+	setJumping(s.Phase ~= "Driving")
+	if s.Phase == "Intro" and introShownFor ~= s.RunId then
+		task.spawn(playIntro, s)
+	end
+	local o = objectiveFor(s)
+	objective.Visible = o ~= nil
+	if o then
+		objText.Text = o
+	end
+	stopLabel.Visible = s.Phase ~= "Intro" and s.Phase ~= "Complete"
+	walletLabel.Visible = s.Phase ~= "Intro" and s.Phase ~= "Complete"
+	walletLabel.Text = "WALLET " .. money(s.Wallet)
+	walletLabel.TextColor3 = if (s.Wallet or 0) < 0 then Color3.fromRGB(230, 90, 70) else Color3.fromRGB(150, 220, 150)
+	-- Tutorial tip on arrival, once per stop and run; hidden once the pickup is decided.
+	local tipKey = s.Coach and (tostring(s.RunId) .. ":" .. tostring(s.StopIndex)) or nil
+	if tipKey and tipKey ~= tipShownFor and not s.Decided then
+		tipShownFor = tipKey
+		tipToken += 1
+		local my = tipToken
+		tipText.Text = "TIP — " .. s.Coach
+		tipFrame.Visible = true
+		task.delay(14, function()
+			if tipToken == my then
+				tipFrame.Visible = false
+			end
+		end)
+	elseif s.Phase ~= "AtStop" or s.Decided then
+		tipFrame.Visible = false
+	end
+	-- Route progress dots.
+	local count = s.StopCount or 0
+	local done = 0
+	if s.Phase == "AtStop" then
+		done = s.StopIndex - (if s.Decided then 0 else 1)
+	elseif s.Phase == "Driving" then
+		done = if s.Target == "Depot" then count else (tonumber(s.Target) or 1) - 1
+	elseif s.Phase == "Return" or s.Phase == "Complete" or s.Phase == "Home" or s.Phase == "Night" then
+		done = count
+	end
+	local dots = {}
+	for k = 1, count do
+		dots[k] = if k <= done then "●" elseif k == done + 1 then "◉" else "○"
+	end
+	progressLabel.Text = table.concat(dots, " ")
+	progressLabel.Visible = walletLabel.Visible and count > 0
+	local names = s.Crew or {}
+	local inCrew = table.find(s.CrewIds or {}, player.UserId) ~= nil
+	crewLabel.Visible = walletLabel.Visible
+	crewLabel.Text = if not inCrew
+		then "WATCHING — the crew is full"
+		elseif #names >= 2 then "CREW: " .. table.concat(names, " + ") .. (function()
+			for _, id in s.CrewIds or {} do
+				local p = Players:GetPlayerByUserId(id)
+				if p and p ~= player and p:GetAttribute("GM_Down") then
+					return "  — " .. p.DisplayName .. " FROZE!"
+				end
+			end
+			return ""
+		end)()
+		else "CREW: " .. (names[1] or player.DisplayName) .. " (a second player can join)"
+	if s.Phase == "AtStop" then
+		stopLabel.Text = string.format("DAY %d · STOP %d/%d", s.Day, s.StopIndex, s.StopCount)
+	elseif s.Phase == "Driving" then
+		stopLabel.Text = string.format("DAY %d · ON THE ROAD", s.Day)
+	elseif s.Phase == "Home" then
+		stopLabel.Text = string.format("DAY %d · HOME", s.Day)
+	else
+		stopLabel.Text = string.format("DAY %d · DEPOT", s.Day)
+	end
+	if s.ShopOpen then
+		if shop.Visible then
+			renderShop(s)
+		end
+	else
+		closeShop()
+	end
+	-- Night at home: one row per threat (marked once countered).
+	homePanel.Visible = s.Phase == "Home" and s.Home ~= nil and not s.Home.Ending
+	if s.Phase == "Home" and s.Home then
+		local key = table.concat(s.Home.Threats, ",") .. "|"
+		for _, v in s.Home.Threats do
+			key ..= if s.Home.Countered[v] then "1" else "0"
+		end
+		if key ~= homeRowsKey then
+			homeRowsKey = key
+			for _, c in homePanel:GetChildren() do
+				if c:IsA("TextLabel") and c ~= homeHeader then
+					c:Destroy()
+				end
+			end
+			for k, v in s.Home.Threats do
+				local th = HomeCatalog.Threats[v]
+				local ok = s.Home.Countered[v]
+				local t = text(homePanel, "Threat" .. k, {
+					LayoutOrder = k,
+					Size = UDim2.new(1, 0, 0, 0),
+					AutomaticSize = Enum.AutomaticSize.Y,
+					TextWrapped = true,
+					RichText = true,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextColor3 = if ok then Color3.fromRGB(130, 200, 140) else Color3.fromRGB(230, 225, 215),
+					Text = if ok
+						then string.format("✔ <b>%s</b> — countered", th.Name)
+						else string.format('☐ <b>%s</b> · %s<br/><font color="#b8b0a0">%s → %s ($%d)</font>', th.Name, th.Room, th.Sign, th.Cure, th.Price),
+				})
+				maxText(t, 14)
+			end
+			local bed = text(homePanel, "Bed", {
+				LayoutOrder = 99,
+				Size = UDim2.new(1, 0, 0, 20),
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextColor3 = Color3.fromRGB(150, 170, 210),
+				Text = "Bedroom: go to bed when you're done.",
+			})
+			maxText(bed, 13)
+		end
+	else
+		homeRowsKey = ""
+	end
+	local complete = s.Phase == "Complete" and s.Settlement ~= nil
+	if complete then
+		fillReport(s)
+	end
+	report.Visible = complete
+	GuiService.TouchControlsEnabled = not complete
+	if complete then
+		task.defer(fitPanel, report, reportScale)
+	end
+	if complete and UserInputService.GamepadEnabled then
+		GuiService.SelectedObject = if s.HasNextDay then continueButton else replayButton
+	elseif not complete and GuiService.SelectedObject and GuiService.SelectedObject:IsDescendantOf(report) then
+		GuiService.SelectedObject = nil
+	end
+end
+
+StateEvent.OnClientEvent:Connect(render)
+
+local function reportAction(b: TextButton, what: string)
+	b.Activated:Connect(function()
+		if current and current.Phase == "Complete" and b.Active then
+			for _, other in { continueButton, replayButton, newGameButton } do
+				other.Active = false
+				other.AutoButtonColor = false
+			end
+			RequestEvent:FireServer(what)
+		end
+	end)
+end
+reportAction(continueButton, "Continue")
+reportAction(replayButton, "Replay")
+reportAction(newGameButton, "NewGame")
+closeButton.Activated:Connect(closeShop)
+
+-- Close the shop when walking away from the counter.
+task.spawn(function()
+	while true do
+		task.wait(0.4)
+		if shop.Visible then
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			local world = workspace:FindFirstChild("GarbageManWorld")
+			local counter = world and world:FindFirstChild("Depot") and world.Depot:FindFirstChild("SupplyCounter")
+			counter = counter and counter:FindFirstChild("Counter")
+			if not root or not counter or (root.Position - counter.Position).Magnitude > 16 then
+				closeShop()
+			end
+		end
+	end
+end)
+
+---------------------------------------------------------------- scanners
+local scanToken = 0
+local function showReadout(scannerId: string, value: string, color: Color3, holdBar: boolean?)
+	local item = ScannerCatalog.Items[scannerId]
+	scanToken += 1
+	local my = scanToken
+	readoutName.Text = string.upper(item and item.Name or "Scanner")
+	readoutName.TextColor3 = item and item.Screen or Color3.new(1, 1, 1)
+	readoutValue.Text = value
+	readoutValue.TextColor3 = color
+	readoutBar.BackgroundColor3 = item and item.Screen or color
+	readoutBar.Size = UDim2.fromScale(if holdBar then 1 else 0, 1)
+	readout.Visible = true
+	task.delay(4.5, function()
+		if scanToken == my then
+			readout.Visible = false
+		end
+	end)
+	return my
+end
+
+local function runScan(data)
+	local item = ScannerCatalog.Items[data.Scanner]
+	local my = showReadout(data.Scanner, "SCANNING…", Color3.fromRGB(220, 220, 210))
+	readoutBar.Size = UDim2.fromScale(0, 1)
+	TweenService:Create(readoutBar, TweenInfo.new(1.3, Enum.EasingStyle.Linear), { Size = UDim2.fromScale(1, 1) }):Play()
+	playAt(data.Part, Sounds.ScanHum, 0.6, 3)
+	task.wait(1.35)
+	if scanToken ~= my then
+		return
+	end
+	local who = if data.ById and data.ById ~= player.UserId then string.format(" (%s)", data.By or "partner") else ""
+	if data.Positive then
+		showReadout(data.Scanner, "READING: " .. string.upper(item.Detects) .. "!", Color3.fromRGB(255, 90, 70), true)
+		playAt(data.Part, Sounds.ScanPositive, 0.9)
+		subtitle(string.format("[%s%s — strong reading from the pickup]", item.Name, who), 3)
+	else
+		showReadout(data.Scanner, "NO READING", Color3.fromRGB(170, 180, 175), true)
+		playAt(data.Part, Sounds.ScanNegative, 0.7)
+		subtitle(string.format("[%s%s — nothing it can read]", item.Name, who), 3)
+	end
+	showReadout(data.Scanner, readoutValue.Text .. "   ·   battery empty", readoutValue.TextColor3, true)
+end
+
+-- Equipped scanners report activation to the server (which spends the charge).
+local hooked = setmetatable({}, { __mode = "k" })
+local function hookTool(t: Instance)
+	if not t:IsA("Tool") or hooked[t] or not t:GetAttribute("ScannerId") then
+		return
+	end
+	hooked[t] = true
+	t.Activated:Connect(function()
+		RequestEvent:FireServer("Scan", t:GetAttribute("ScannerId"))
+	end)
+end
+local function watchContainer(c: Instance?)
+	if not c then
+		return
+	end
+	for _, t in c:GetChildren() do
+		hookTool(t)
+	end
+	c.ChildAdded:Connect(hookTool)
+end
+
+---------------------------------------------------------------- server effects
+-- "THAT NIGHT…": fade out, look at the quarantine window where the secured finds now
+-- show their true form, then (if anything was compacted) at the torn-open truck.
+-- The server holds the report back (Phase "Night") until this is over.
+local function nightCinematic(data)
+	local cam = workspace.CurrentCamera
+	TweenService:Create(fade, TweenInfo.new(0.6), { BackgroundTransparency = 0 }):Play()
+	title.Text = if data.WakeHome then "EVERYTHING GOES BLACK" else "THAT NIGHT…"
+	fadeText(title, 0, 0.6)
+	task.wait(1.6)
+	local w = Layout.Window
+	local wz = (w.ZMin + w.ZMax) / 2
+	cam.CameraType = Enum.CameraType.Scriptable
+	cam.CFrame = CFrame.lookAt(Layout.P(17, 6.5, wz + 16), Layout.P(32, 4.5, wz + 2))
+	fadeText(title, 1, 0.5)
+	TweenService:Create(fade, TweenInfo.new(0.8), { BackgroundTransparency = 1 }):Play()
+	TweenService:Create(cam, TweenInfo.new(4.6, Enum.EasingStyle.Sine), { CFrame = CFrame.lookAt(Layout.P(19, 6, wz - 12), Layout.P(32, 4.5, wz - 14)) }):Play()
+	if (data.Revealed or 0) > 0 then
+		subtitle("[Behind the glass, what you secured shows what it really is]", 4)
+	else
+		subtitle("[The quarantine shelves stay empty]", 4)
+	end
+	task.wait(4.8)
+	if (data.Escaped or 0) > 0 then
+		TweenService:Create(fade, TweenInfo.new(0.25), { BackgroundTransparency = 0 }):Play()
+		task.wait(0.3)
+		local bay = Layout.TruckAtBay
+		cam.CFrame = CFrame.lookAt((bay * CFrame.new(6, 6.5, 24)).Position, (bay * CFrame.new(0, 3.5, 10)).Position)
+		TweenService:Create(fade, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
+		play2D(Sounds.Corrupt, 0.7)
+		shake(0.6, 0.5)
+		subtitle(string.format("[The compactor has been torn open from the inside. %d of them got out.]", data.Escaped), 3.2)
+		task.wait(3.2)
+	end
+	if data.WakeHome then
+		-- Morning, in bed. Nobody remembers the drive home.
+		TweenService:Create(fade, TweenInfo.new(0.4), { BackgroundTransparency = 0 }):Play()
+		task.wait(0.6)
+		local home = Layout.Home
+		cam.CFrame = CFrame.lookAt((home * CFrame.new(3, 2.6, 5.6)).Position, (home * CFrame.new(1, 3.2, -7)).Position)
+		title.Text = "YOU COME TO AT HOME"
+		fadeText(title, 0, 0.8)
+		TweenService:Create(fade, TweenInfo.new(1.2), { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(cam, TweenInfo.new(3.5, Enum.EasingStyle.Sine), { CFrame = CFrame.lookAt((home * CFrame.new(3, 3.6, 4.6)).Position, (home * CFrame.new(0, 4.5, -7)).Position) }):Play()
+		subtitle("[Night. You don't remember how you got home. The shift ended without you.]", 4)
+		task.wait(3.6)
+		fadeText(title, 1, 0.4)
+	end
+	TweenService:Create(fade, TweenInfo.new(0.4), { BackgroundTransparency = 0 }):Play()
+	task.wait(0.45)
+	cam.CameraType = Enum.CameraType.Custom
+	TweenService:Create(fade, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()
+end
+
+-- Arriving home: a short fade (hides the teleport) and what to do.
+local function homeStart(data)
+	fade.BackgroundTransparency = 0
+	title.Text = "HOME · 03:13"
+	fadeText(title, 0, 0.3)
+	TweenService:Create(fade, TweenInfo.new(1), { BackgroundTransparency = 1 }):Play()
+	if (data.Count or 0) > 0 then
+		subtitle("[Something followed you home. Find it and deal with it — or go to bed and hope.]", 4.5)
+	else
+		subtitle("[Nothing followed you home tonight.]", 3)
+	end
+	task.wait(2)
+	fadeText(title, 1, 0.5)
+end
+
+-- Not countered: lights out, then each true form lunges at the camera on the dark
+-- stage below the house. Timed to the server (0.6 s + 1.7 s per scare).
+local function homeScare(data)
+	local cam = workspace.CurrentCamera
+	homePanel.Visible = false
+	TweenService:Create(fade, TweenInfo.new(0.5), { BackgroundTransparency = 0 }):Play()
+	task.wait(0.6)
+	cam.CameraType = Enum.CameraType.Scriptable
+	local world = workspace:FindFirstChild("GarbageManWorld")
+	local home = world and world:FindFirstChild("Home")
+	local stage = home and home:FindFirstChild("ScareStage")
+	for k, base in data.Bases or {} do
+		local variant = (data.Variants or {})[k]
+		local model = stage and variant and stage:FindFirstChild("TrueForm_" .. variant)
+		local focus, size = base.Position + Vector3.new(0, 2, 0), Vector3.new(3, 3, 3)
+		if model and model:IsA("Model") then
+			local cf, sz = model:GetBoundingBox()
+			focus, size = cf.Position, sz
+		end
+		local fwd = base.LookVector
+		local near = math.max(size.Magnitude * 0.55, 1.8)
+		cam.CFrame = CFrame.lookAt(focus + fwd * near * 4 + Vector3.new(0, 0.3, 0), focus)
+		TweenService:Create(fade, TweenInfo.new(0.06), { BackgroundTransparency = 1 }):Play()
+		play2D(Sounds.Corrupt, 1)
+		play2D(Sounds.Static, 0.8)
+		local lunge = CFrame.lookAt(focus + fwd * near, focus)
+		TweenService:Create(cam, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = lunge }):Play()
+		task.wait(0.22)
+		scareFlash.BackgroundTransparency = 0.3
+		TweenService:Create(scareFlash, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()
+		title.Text = (data.Names or {})[k] or "?"
+		fadeText(title, 0, 0.05)
+		-- Camera judder
+		local t0 = os.clock()
+		while os.clock() - t0 < 0.55 do
+			cam.CFrame = lunge * CFrame.new((math.random() - 0.5) * 0.5, (math.random() - 0.5) * 0.5, 0) * CFrame.Angles(0, 0, (math.random() - 0.5) * 0.08)
+			task.wait(0.03)
+		end
+		cam.CFrame = lunge
+		task.wait(0.48)
+		fadeText(title, 1, 0.15)
+		TweenService:Create(fade, TweenInfo.new(0.1), { BackgroundTransparency = 0 }):Play()
+		task.wait(0.45)
+	end
+end
+
+-- Morning in bed, then the report.
+local function homeMorning(data)
+	local cam = workspace.CurrentCamera
+	homePanel.Visible = false
+	cam.CameraType = Enum.CameraType.Scriptable
+	local home = Layout.Home
+	cam.CFrame = CFrame.lookAt((home * CFrame.new(3, 2.6, 5.6)).Position, (home * CFrame.new(1, 3.2, -7)).Position)
+	title.Text = "MORNING"
+	fadeText(title, 0, 0.6)
+	TweenService:Create(fade, TweenInfo.new(1), { BackgroundTransparency = 1 }):Play()
+	TweenService:Create(cam, TweenInfo.new(2.8, Enum.EasingStyle.Sine), { CFrame = CFrame.lookAt((home * CFrame.new(3, 3.6, 4.6)).Position, (home * CFrame.new(0, 4.5, -7)).Position) }):Play()
+	if (data.Count or 0) > 0 then
+		subtitle(string.format("[You barely slept. Your nerves will fray faster today (x%.2g).]", data.Shaken or 1), 3)
+	else
+		subtitle("[You slept through the night.]", 3)
+	end
+	task.wait(2.8)
+	fadeText(title, 1, 0.3)
+	cam.CameraType = Enum.CameraType.Custom
+end
+
+-- The packer blade slams down over the hopper mouth and rises again (local animation).
+local function slamBlade(hopper: Instance?)
+	local truck = hopper and hopper.Parent
+	local blade = truck and truck:FindFirstChild("CompactorBlade") :: BasePart?
+	if not blade then
+		return
+	end
+	local up = blade.CFrame
+	local down = up * CFrame.new(0, -2.6, 0)
+	local t1 = TweenService:Create(blade, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = down })
+	t1:Play()
+	t1.Completed:Once(function()
+		task.wait(0.25)
+		TweenService:Create(blade, TweenInfo.new(0.8, Enum.EasingStyle.Sine), { CFrame = up }):Play()
+	end)
+end
+
+-- A quarantine locker's door swings open on its front hinge, then shuts.
+local function swingLockerDoor(locker: Instance?)
+	local truck = locker and locker.Parent
+	local door = truck and truck:FindFirstChild(locker.Name .. "Door") :: BasePart?
+	if not door then
+		return
+	end
+	local closed = door.CFrame
+	local halfLen = door.Size.Z / 2
+	local hinge = closed * CFrame.new(0, 0, -halfLen)
+	local sign = door:GetAttribute("Swing") or 1
+	local value = Instance.new("NumberValue")
+	value.Changed:Connect(function(a)
+		-- Rotate about the hinge by `a` of the full swing.
+		door.CFrame = hinge * CFrame.Angles(0, math.rad(100) * sign * a, 0) * CFrame.new(0, 0, halfLen)
+	end)
+	local t1 = TweenService:Create(value, TweenInfo.new(0.3, Enum.EasingStyle.Quad), { Value = 1 })
+	t1:Play()
+	t1.Completed:Once(function()
+		task.wait(0.35)
+		local t2 = TweenService:Create(value, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Value = 0 })
+		t2:Play()
+		t2.Completed:Once(function()
+			door.CFrame = closed
+			value:Destroy()
+		end)
+	end)
+end
+
+-- Put the camera behind the character, looking where it faces (start spots, exits).
+local function cameraBehind(cf: CFrame)
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+	look = if look.Magnitude > 0.01 then look.Unit else Vector3.zAxis
+	local focus = cf.Position + Vector3.new(0, 1.5, 0)
+	cam.CFrame = CFrame.lookAt(focus - look * 10 + Vector3.new(0, 3.5, 0), focus + look * 4)
+end
+
+FxEvent.OnClientEvent:Connect(function(data)
+	local kind = data.Kind
+	if kind == "Night" then
+		task.spawn(nightCinematic, data)
+	elseif kind == "HomeStart" then
+		task.spawn(homeStart, data)
+	elseif kind == "HomeCountered" then
+		playAt(data.Part, Sounds.Buy, 0.6, 1)
+		subtitle(string.format("[%s] (%s, $%d)", data.Done or "Done.", data.By or "?", data.Price or 0), 3.4)
+	elseif kind == "HomeNoMoney" then
+		subtitle(string.format('[Not enough money: "%s" costs $%d — you have %s]', data.Cure or "?", data.Price or 0, money(data.Wallet)), 3.4)
+	elseif kind == "HomeScare" then
+		task.spawn(homeScare, data)
+	elseif kind == "HomeSleep" then
+		TweenService:Create(fade, TweenInfo.new(0.9), { BackgroundTransparency = 0 }):Play()
+		subtitle("[The house is quiet. You fall asleep.]", 2)
+	elseif kind == "HomeMorning" then
+		task.spawn(homeMorning, data)
+	elseif kind == "TorchClick" then
+		local who = Players:GetPlayerByUserId(data.Who)
+		local head = who and who.Character and who.Character:FindFirstChild("Head")
+		playAt(head, Sounds.Click, 0.5, 1)
+	elseif kind == "TorchEmpty" then
+		subtitle("[Your torch flickers out — the battery is dead]", 3)
+	elseif kind == "Down" then
+		if data.Who == player.UserId then
+			subtitle("[You freeze. You can't make your legs move.]", 4)
+		else
+			subtitle(string.format("[%s froze up — get to them and help them up]", data.Name or "Your partner"), 4)
+		end
+		play2D(Sounds.Corrupt, 0.4)
+	elseif kind == "Revived" then
+		subtitle(string.format("[%s helps %s back on their feet]", data.By or "Someone", if data.Who == player.UserId then "you" else (data.Name or "them")), 3)
+	elseif kind == "Blackout" then
+		play2D(Sounds.Corrupt, 0.8)
+	elseif kind == "Tore" then
+		subtitle(if data.Carrier == player.UserId then "[The soggy bag tears as you jump — you drop it]" else "[The soggy bag tears and drops]", 3)
+	elseif kind == "Scuttle" then
+		playAt(data.Part, Sounds.Squeak, 0.5, 1)
+		subtitle("[Something skitters away on little legs]", 2.4)
+	elseif kind == "Repaired" then
+		playAt(data.Part, Sounds.Compact, 0.6)
+		subtitle(string.format("[%s patches the compactor — %s. Wallet: %s]", data.By or "You", money(-(data.Cost or 0)), money(data.Wallet)), 3.4)
+	elseif kind == "AirBrake" then
+		playAt(data.Part, Sounds.AirBrake, 0.55)
+		subtitle("[Air brakes hiss]", 1.8)
+	elseif kind == "Place" then
+		-- Spawn / restart spot: settle locally (the client owns its character), then aim the camera.
+		task.spawn(function()
+			local char = player.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			if root and (root.Position - data.CF.Position).Magnitude > 2 then
+				char:PivotTo(data.CF)
+			end
+			cameraBehind(data.CF)
+			task.wait(0.1)
+			cameraBehind(data.CF)
+		end)
+	elseif kind == "Exit" then
+		-- Leave the cab: short fade, the cab door, stand up locally, step out next to the truck.
+		blink(0.25)
+		local world = workspace:FindFirstChild("GarbageManWorld")
+		local cabDoor = world and world:FindFirstChild("Truck") and world.Truck:FindFirstChild("CabDoor")
+		playAt(cabDoor, Sounds.Lock, 0.6)
+		task.spawn(function()
+			local char = player.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if not hum then
+				return
+			end
+			hum.Sit = false
+			for _ = 1, 10 do
+				if hum.SeatPart == nil then
+					break
+				end
+				task.wait(0.05)
+			end
+			for _ = 1, 3 do
+				local root = char:FindFirstChild("HumanoidRootPart")
+				if root and (root.Position - data.CF.Position).Magnitude > 2 then
+					char:PivotTo(data.CF)
+				end
+				task.wait(0.15)
+			end
+			cameraBehind(data.CF)
+		end)
+	elseif kind == "TruckBeep" then
+		beepPattern(data.Part)
+		subtitle("[Reverse beeping — the truck, backing up]", 2.6)
+	elseif kind == "Engine" then
+		playAt(data.Part, if data.On then Sounds.EngineStart else Sounds.EngineStop, 0.8)
+		setEngineLoop(data.On, data.Part)
+		subtitle(if data.On then "[Truck engine starts]" else "[Truck engine shuts off — silence]", 2.4)
+	elseif kind == "Compact" then
+		slamBlade(data.Part)
+		playAt(data.Part, Sounds.Compact, 1)
+		subtitle("[The compactor crushes the load]", 2.6)
+		shake(0.35, 0.35)
+	elseif kind == "Stored" then
+		swingLockerDoor(data.Part)
+		playAt(data.Part, Sounds.Lock, 0.8)
+		subtitle("[The quarantine locker clicks shut]", 2.6)
+	elseif kind == "PickUp" then
+		playAt(data.Part, Sounds.PickUp, 0.7)
+	elseif kind == "Heavy" then
+		if data.Carrier and data.Carrier ~= player.UserId then
+			subtitle("[Your partner staggers — the bag is far heavier than it looks]", 3.4)
+		else
+			subtitle("[The bag drags at your arms — far heavier than it looks]", 3.4)
+		end
+	elseif kind == "Corrupt" then
+		play2D(Sounds.Corrupt, 0.5)
+	elseif kind == "ClockOut" then
+		playAt(data.Part, Sounds.Clock, 0.9)
+	elseif kind == "Shop" then
+		openShop()
+	elseif kind == "Bought" then
+		playAt(data.Part, Sounds.Buy, 0.8)
+		local item = ScannerCatalog.Items[data.Scanner]
+		subtitle(string.format("[%s added to the crew's belts]", item and item.Name or "Scanner"), 2.6)
+	elseif kind == "Scan" then
+		task.spawn(runScan, data)
+	elseif kind == "ScanEmpty" then
+		showReadout(data.Scanner, "BATTERY EMPTY — RECHARGES TOMORROW", Color3.fromRGB(220, 150, 80), false)
+	elseif kind == "ScanNothing" then
+		showReadout(data.Scanner, "NO PICKUP IN RANGE", Color3.fromRGB(170, 170, 170), false)
+	end
+end)
+
+---------------------------------------------------------------- world effects
+-- Anything that repeats a sound: the beeper (truck reverse pattern) and generic emitters.
+local lastSound = {}
+task.spawn(function()
+	while true do
+		task.wait(0.25)
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if root then
+			for _, b in CollectionService:GetTagged("GM_Beeper") do
+				if b:IsDescendantOf(workspace) and b:GetAttribute("Active") then
+					local range = b:GetAttribute("Range") or 45
+					local interval = b:GetAttribute("Interval") or 4.5
+					if (b.Position - root.Position).Magnitude <= range and os.clock() - (lastSound[b] or 0) >= interval then
+						lastSound[b] = os.clock()
+						beepPattern(b)
+						subtitle("[Reverse beeping — from " .. tostring(b:GetAttribute("Source") or "somewhere close") .. "]", 3.2)
+					end
+				end
+			end
+			for _, b in CollectionService:GetTagged("GM_Emitter") do
+				if b:IsDescendantOf(workspace) and b:GetAttribute("Active") then
+					local range = b:GetAttribute("Range") or 30
+					local interval = b:GetAttribute("Interval") or 5
+					if (b.Position - root.Position).Magnitude <= range and os.clock() - (lastSound[b] or 0) >= interval then
+						lastSound[b] = os.clock()
+						playAt(b, Sounds[b:GetAttribute("Sound") or ""], 0.8, 4)
+						subtitle(string.format(b:GetAttribute("Text") or "[%s]", tostring(b:GetAttribute("Source") or "somewhere close")), 3.2)
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- Moving shadows (the bag itself never moves) and faint radioactive glows.
+RunService.RenderStepped:Connect(function()
+	local t = os.clock()
+	for _, s in CollectionService:GetTagged("GM_LivingShadow") do
+		local pivot = s:GetAttribute("Pivot")
+		local length = s:GetAttribute("Length")
+		if pivot and length and s:IsDescendantOf(workspace) then
+			local seed = (pivot.Position.Z % 7)
+			local angle = math.sin(t * 0.8 + seed) * 0.85 + math.sin(t * 2.1 + seed) * 0.15
+			local len = length * (1 + 0.38 * math.sin(t * 1.3 + seed))
+			s.Size = Vector3.new(s.Size.X, s.Size.Y, len)
+			s.CFrame = pivot * CFrame.Angles(0, angle, 0) * CFrame.new(0, 0.04, len / 2 - 0.4)
+		end
+	end
+	for _, b in CollectionService:GetTagged("GM_Radiant") do
+		local glow = b:FindFirstChild("Glow")
+		if glow and b:IsDescendantOf(workspace) then
+			local seed = (b.Position.Z % 5)
+			-- Short green pulse roughly every six seconds.
+			glow.Brightness = math.max(0, math.sin(t * 1.05 + seed)) ^ 8 * 1.3
+		end
+	end
+end)
+
+-- Cold spots: the headlamp stutters and breath fogs close to them.
+local lastCold = 0
+task.spawn(function()
+	while true do
+		task.wait(0.08)
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		local head = char and char:FindFirstChild("Head")
+		local lamp = head and head:FindFirstChild("Torch")
+		if root and lamp then
+			local cold = false
+			for _, b in CollectionService:GetTagged("GM_Cold") do
+				if b:IsDescendantOf(workspace) and (b.Position - root.Position).Magnitude <= (b:GetAttribute("Range") or 10) then
+					cold = true
+					break
+				end
+			end
+			if cold then
+				lamp.Brightness = if math.random() < 0.35 then 0.05 else 2.4
+				if os.clock() - lastCold > 9 then
+					lastCold = os.clock()
+					play2D(Sounds.Cold, 0.5)
+					subtitle("[Your breath fogs. The torch stutters.]", 3)
+				end
+			else
+				lamp.Brightness = 2.4
+			end
+		end
+	end
+end)
+
+-- Secured "doubled" bags copy themselves once more when you step up to the glass.
+local duplicated = {}
+task.spawn(function()
+	while true do
+		task.wait(0.3)
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if root then
+			for _, bag in CollectionService:GetTagged("GM_Duplicator") do
+				if not duplicated[bag] and bag:IsDescendantOf(workspace) and (bag.Position - root.Position).Magnitude < 14 then
+					duplicated[bag] = true
+					local model = bag.Parent
+					local copy = model:Clone()
+					local copyBag = copy:FindFirstChild("Bag")
+					if copyBag then
+						CollectionService:RemoveTag(copyBag, "GM_Duplicator")
+						duplicated[copyBag] = true
+					end
+					copy:PivotTo(model:GetPivot() * CFrame.new(1.2, 0, 0))
+					copy.Name = "Copy"
+					copy.Parent = model.Parent
+				end
+			end
+		end
+	end
+end)
+
+-- House windows (HouseScenes): TV light, blinking and sick lights, the pacing shape
+-- behind the blinds and the resident whose head follows you.
+local tvNext = {}
+RunService.RenderStepped:Connect(function(dt)
+	local t = os.clock()
+	for _, screen in CollectionService:GetTagged("GM_TVFlicker") do
+		local l = screen:FindFirstChild("Light")
+		if l and screen:IsDescendantOf(workspace) and t >= (tvNext[screen] or 0) then
+			if screen:GetAttribute("Mode") == "static" then
+				-- Snow: fast grey/white noise.
+				tvNext[screen] = t + 0.04 + math.random() * 0.05
+				local g = 0.55 + math.random() * 0.45
+				screen.Color = Color3.new(g, g, g)
+				l.Color = Color3.new(g * 0.9, g * 0.95, g)
+				l.Brightness = 1.2 + math.random() * 1.4
+			else
+				-- A programme: cuts every now and then, blue-white light.
+				tvNext[screen] = t + 0.12 + math.random() * 0.6
+				local hue = 0.55 + math.random() * 0.12
+				local c = Color3.fromHSV(hue, 0.25 + math.random() * 0.4, 0.6 + math.random() * 0.4)
+				screen.Color = c
+				l.Color = c
+				l.Brightness = 0.6 + math.random() * 1.6
+			end
+		end
+	end
+	for _, lamp in CollectionService:GetTagged("GM_Blink") do
+		local l = lamp:FindFirstChild("Light")
+		if l and lamp:IsDescendantOf(workspace) then
+			-- Three short beeps, then a pause, like the truck's reverse beeper.
+			-- "Subtle" lamps (day 2) only do it every other cycle.
+			local phase = t % 2.4
+			local quiet = lamp:GetAttribute("Subtle") and math.floor(t / 2.4) % 2 == 1
+			local on = quiet or not (phase < 1.5 and (phase % 0.5) < 0.22)
+			l.Enabled = on
+			lamp.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+			lamp.Color = if on then lamp:GetAttribute("OnColor") or lamp.Color else Color3.fromRGB(60, 58, 54)
+		end
+	end
+	for _, lamp in CollectionService:GetTagged("GM_FlickerLamp") do
+		local l = lamp:FindFirstChildOfClass("PointLight")
+		if l and lamp:IsDescendantOf(workspace) then
+			-- Mostly on, with short stuttering dropouts every few seconds.
+			local seed = lamp.Position.Z % 7
+			local phase = (t + seed) % 4.3
+			local off = phase < 0.6 and math.noise(t * 9, seed) > 0
+			l.Enabled = not off
+			lamp.Material = if off then Enum.Material.SmoothPlastic else Enum.Material.Neon
+		end
+	end
+	-- True forms: ghosts drift up and down, flesh breathes, the mimic's eye blinks.
+	for _, m in CollectionService:GetTagged("GM_Float") do
+		local base = m:GetAttribute("BaseCF")
+		if base and m:IsA("Model") and m:IsDescendantOf(workspace) then
+			local seed = base.Position.Z % 3
+			m:PivotTo(base * CFrame.new(0, 0.35 + 0.3 * math.sin(t * 1.2 + seed), 0) * CFrame.Angles(0, 0.15 * math.sin(t * 0.7 + seed), 0))
+		end
+	end
+	for _, b in CollectionService:GetTagged("GM_Pulse") do
+		local size = b:GetAttribute("BaseSize")
+		if size and b:IsDescendantOf(workspace) then
+			local k = 1 + 0.06 * math.sin(t * 2.2 + b.Position.X * 3)
+			b.Size = size * k
+		end
+	end
+	for _, eye in CollectionService:GetTagged("GM_RedBlink") do
+		local l = eye:FindFirstChild("Light")
+		if eye:IsDescendantOf(workspace) then
+			local on = (t % 1) < 0.5
+			eye.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+			if l then
+				l.Enabled = on
+			end
+		end
+	end
+	for _, head in CollectionService:GetTagged("GM_Nod") do
+		local base = head:GetAttribute("NodBase")
+		if base and head:IsDescendantOf(workspace) then
+			-- Dozing: the chin sinks slowly now and then, then jerks back up.
+			local seed = base.Position.X % 5
+			local sink = math.max(0, math.sin(t * 0.5 + seed)) ^ 4
+			head.CFrame = base * CFrame.Angles(-math.rad(22) * sink, 0, 0)
+		end
+	end
+	for _, lamp in CollectionService:GetTagged("GM_SickLight") do
+		local l = lamp:FindFirstChild("Light")
+		if l and lamp:IsDescendantOf(workspace) then
+			l.Brightness = 0.9 + 0.8 * (0.5 + 0.5 * math.sin(t * 1.7))
+		end
+	end
+	for _, m in CollectionService:GetTagged("GM_Pacer") do
+		local a, b = m:GetAttribute("A"), m:GetAttribute("B")
+		if a and b and m:IsDescendantOf(workspace) and m:IsA("Model") then
+			local period = m:GetAttribute("Period") or 5
+			local s = 0.5 - 0.5 * math.cos(t * 2 * math.pi / period)
+			m:PivotTo(a:Lerp(b, s))
+		end
+	end
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	for _, head in CollectionService:GetTagged("GM_Watcher") do
+		local base = head:GetAttribute("Base")
+		if base and head:IsDescendantOf(workspace) then
+			local goal = base
+			if root and (root.Position - base.Position).Magnitude < 60 then
+				-- Turn (yaw only, at most 75 degrees) to face the player.
+				local toPlayer = base:PointToObjectSpace(root.Position)
+				local yaw = math.clamp(math.atan2(-toPlayer.X, -toPlayer.Z), math.rad(-75), math.rad(75))
+				goal = base * CFrame.Angles(0, yaw, 0)
+			end
+			head.CFrame = head.CFrame:Lerp(goal, math.clamp(dt * 1.5, 0, 1))
+		end
+	end
+end)
+
+-- Carry pose: characters marked GM_Carry by the server hold their arms out in front.
+-- Applied after the animator each frame (Stepped), for Motor6D and AnimationConstraint joints.
+local CARRY_ARMS = {
+	{ "RightUpperArm", "RightShoulder", 1 },
+	{ "LeftUpperArm", "LeftShoulder", 1 },
+	{ "Torso", "Right Shoulder", 0 },
+	{ "Torso", "Left Shoulder", 0 },
+}
+RunService.Stepped:Connect(function()
+	for _, p in Players:GetPlayers() do
+		local char = p.Character
+		local mode = char and char:GetAttribute("GM_Carry")
+		if mode and mode > 0 then
+			local angle = math.rad(if mode == 2 then 45 else 70)
+			for _, j in CARRY_ARMS do
+				local holder = char:FindFirstChild(j[1])
+				local joint = holder and holder:FindFirstChild(j[2])
+				if joint and (joint:IsA("Motor6D") or joint:IsA("AnimationConstraint")) then
+					local rot
+					if j[3] == 1 then
+						rot = CFrame.Angles(angle, 0, 0) -- R15: rotate about the shoulder's X axis
+					else
+						rot = CFrame.Angles(0, 0, if j[2] == "Right Shoulder" then angle else -angle) -- R6
+					end
+					joint.Transform = rot * joint.Transform
+				end
+			end
+		end
+	end
+end)
+
+-- Cab view. Whoever plays in first person stays in it and looks out through the
+-- windshield; whoever plays in third person gets a wide view from behind the truck.
+-- Leaving the cab gives the old zoom back. The roof beacon flashes while the engine runs.
+local origMaxZoom, origMinZoom = player.CameraMaxZoomDistance, player.CameraMinZoomDistance
+local inCab = false
+local cabFirstPerson = false
+local CAB_ZOOM_MIN, CAB_ZOOM_MAX = 28, 55
+
+-- Turn the camera to look along the seat (the truck's nose) for a few frames, so the
+-- seating itself does not leave the view pointing sideways.
+local function faceForward(seat: BasePart, firstPerson: boolean)
+	task.spawn(function()
+		for _ = 1, 6 do
+			RunService.RenderStepped:Wait()
+			local cam = workspace.CurrentCamera
+			local head = player.Character and player.Character:FindFirstChild("Head") :: BasePart?
+			if not cam or not head or not seat.Parent then
+				return
+			end
+			local fwd = seat.CFrame.LookVector
+			if firstPerson then
+				cam.CFrame = CFrame.lookAt(head.Position, head.Position + fwd)
+			else
+				local dist = (cam.CFrame.Position - cam.Focus.Position).Magnitude
+				dist = math.clamp(dist, CAB_ZOOM_MIN, CAB_ZOOM_MAX)
+				local eye = head.Position - fwd * dist * 0.94 + Vector3.new(0, dist * 0.34, 0)
+				cam.CFrame = CFrame.lookAt(eye, head.Position + fwd * 6)
+			end
+		end
+	end)
+end
+local lightBar: { BasePart } = {}
+local lightBarOf: Instance? = nil
+local lightBarAt = 0
+RunService.Heartbeat:Connect(function()
+	if homePanel.Visible and current and current.Home then
+		local left = math.max(0, math.floor(current.Home.EndsAt - workspace:GetServerTimeNow()))
+		homeHeader.Text = string.format("TONIGHT AT HOME · asleep in %d:%02d", left // 60, left % 60)
+	end
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	local seat = hum and hum.SeatPart
+	local seated = seat ~= nil and (seat.Name == "DriverSeat" or seat.Name == "PassengerSeat")
+	if seated ~= inCab then
+		inCab = seated
+		local cam = workspace.CurrentCamera
+		if seated then
+			blink(0.1)
+			-- Was the player in first person just before getting in?
+			local head = player.Character and player.Character:FindFirstChild("Head") :: BasePart?
+			cabFirstPerson = head ~= nil and cam ~= nil and (cam.CFrame.Position - head.Position).Magnitude < 2
+			if cabFirstPerson then
+				player.CameraMaxZoomDistance = 0.5
+			else
+				player.CameraMaxZoomDistance = math.max(CAB_ZOOM_MAX, origMaxZoom)
+				player.CameraMinZoomDistance = CAB_ZOOM_MIN
+			end
+			faceForward(seat :: BasePart, cabFirstPerson)
+		else
+			player.CameraMinZoomDistance = origMinZoom
+			player.CameraMaxZoomDistance = origMaxZoom
+			if not cabFirstPerson then
+				-- Pull the camera back in from the wide truck view, then free the zoom again.
+				player.CameraMaxZoomDistance = math.min(12, origMaxZoom)
+				task.delay(0.25, function()
+					if not inCab then
+						player.CameraMaxZoomDistance = origMaxZoom
+					end
+				end)
+			end
+		end
+	end
+	local world = workspace:FindFirstChild("GarbageManWorld")
+	local truck = world and world:FindFirstChild("Truck")
+	local beacon = truck and truck:FindFirstChild("Beacon")
+	local l = beacon and beacon:FindFirstChildOfClass("PointLight")
+	if l and truck:GetAttribute("EngineOn") then
+		l.Brightness = if (os.clock() * 2.5) % 1 < 0.5 then 2.2 else 0.15
+	end
+	-- Light bar: left and right halves (red + white each) take turns while the engine runs.
+	if truck then
+		-- Re-collect now and then: the segments may replicate after the truck itself.
+		if lightBarOf ~= truck or os.clock() - lightBarAt > 2 then
+			lightBarOf = truck
+			lightBarAt = os.clock()
+			lightBar = {}
+			for _, c in truck:GetChildren() do
+				if c.Name == "LightBar" and c:IsA("BasePart") then
+					table.insert(lightBar, c)
+				end
+			end
+		end
+		local on = truck:GetAttribute("EngineOn") == true
+		local beat = math.floor(os.clock() * 4) % 2
+		for _, seg in lightBar do
+			local lit = on and seg:GetAttribute("Phase") == beat
+			local c = seg:GetAttribute("LampColor") or seg.Color
+			seg.Color = if lit then c else c:Lerp(Color3.new(0, 0, 0), 0.65)
+			seg.Material = if lit then Enum.Material.Neon else Enum.Material.SmoothPlastic
+			local pl = seg:FindFirstChildOfClass("PointLight")
+			if pl then
+				pl.Enabled = lit
+			end
+		end
+	end
+end)
+
+-- Performance: lights inside houses far from the camera are switched off by setting
+-- their range to 0 (animations keep driving Enabled/Brightness).
+task.spawn(function()
+	while true do
+		task.wait(0.5)
+		local cam = workspace.CurrentCamera
+		local world = workspace:FindFirstChild("GarbageManWorld")
+		local street = world and world:FindFirstChild("Street")
+		if cam and street then
+			local camPos = cam.CFrame.Position
+			for _, hf in street:GetChildren() do
+				local scene = hf:FindFirstChild("Scene")
+				local anchor = hf:FindFirstChild("WindowGlass")
+				if scene and anchor then
+					local near = (anchor.Position - camPos).Magnitude < 150
+					for _, l in scene:GetDescendants() do
+						if l:IsA("Light") then
+							local orig = l:GetAttribute("GM_Range")
+							if not orig then
+								orig = l.Range
+								l:SetAttribute("GM_Range", orig)
+							end
+							l.Range = if near then orig else 0
+						end
+					end
+				end
+			end
+		end
+		-- Escaped anomalies watch from a distance and are gone once you come close.
+		local myRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if myRoot then
+			for _, m in CollectionService:GetTagged("GM_Vanish") do
+				if m:IsA("Model") and m:IsDescendantOf(workspace) and not m:GetAttribute("Gone") then
+					local dist = (m:GetPivot().Position - myRoot.Position).Magnitude
+					if dist < 28 then
+						m:SetAttribute("Gone", true) -- local only
+						play2D(Sounds.Corrupt, 0.35)
+						subtitle(string.format("[Something from yesterday's load — the %s — was standing there]", string.lower(m:GetAttribute("Name") or "thing")), 3.4)
+						for _, p in m:GetDescendants() do
+							if p:IsA("BasePart") then
+								TweenService:Create(p, TweenInfo.new(0.6), { Transparency = 1 }):Play()
+							elseif p:IsA("Light") then
+								p.Enabled = false
+							elseif p:IsA("ParticleEmitter") then
+								p.Enabled = false
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- Carrying a bag: it rustles with every few steps (slower with a heavy one), and
+-- ordinary trash also clatters now and then (cans, bottles). Anomalies only rustle.
+-- Played for every crew member's character, so you hear your partner's bag too.
+task.spawn(function()
+	local nextStep = {}
+	while true do
+		task.wait(0.1)
+		local now = os.clock()
+		for _, p in Players:GetPlayers() do
+			local char = p.Character
+			local carry = char and char:GetAttribute("GM_Carry") or 0
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			if carry > 0 and hum and root and hum.MoveDirection.Magnitude > 0.1 then
+				if now >= (nextStep[p] or 0) then
+					nextStep[p] = now + (if carry == 2 then 0.85 else 0.55) + math.random() * 0.15
+					playAt(root, Sounds.BagRustle, 0.28 + math.random() * 0.12, 0.6)
+					if char:GetAttribute("GM_CarryNormal") and math.random() < 0.45 then
+						task.delay(math.random() * 0.2, function()
+							playAt(root, Sounds.BagClatter, 0.22 + math.random() * 0.12, 1.2)
+						end)
+					end
+				end
+			else
+				nextStep[p] = nil
+			end
+		end
+	end
+end)
+
+-- Fear meter, vignette, heartbeat, frozen state; torch on L (and a touch button).
+local heartbeat = make("Sound", SoundService, { Name = "GMHeartbeat", SoundId = Sounds.Heartbeat or "", Looped = true, Volume = 0, SoundGroup = groups.GM_Effects })
+if Sounds.Heartbeat and Sounds.Heartbeat ~= "" then
+	heartbeat:Play()
+end
+RunService.RenderStepped:Connect(function()
+	local fear = player:GetAttribute("GM_Fear") or 0
+	local down = player:GetAttribute("GM_Down") == true
+	local showHud = current ~= nil and (current.Phase == "AtStop" or current.Phase == "Driving" or current.Phase == "Depot")
+	nerves.Visible = showHud
+	nervesFill.Size = UDim2.fromScale(fear / 100, 1)
+	nervesFill.BackgroundColor3 = Color3.fromRGB(200, 160, 90):Lerp(Color3.fromRGB(220, 40, 40), math.clamp((fear - 50) / 50, 0, 1))
+	local bat = player:GetAttribute("GM_Battery") or 100
+	torchLabel.Text = string.format("TORCH %s  %d%%  [L]", if player:GetAttribute("GM_Torch") then "ON" else "OFF", bat)
+	local intensity = if down then 1 else math.clamp((fear - 45) / 55, 0, 1)
+	vignette.GroupTransparency = 1 - intensity * 0.92
+	heartbeat.Volume = math.clamp((fear - 55) / 45, 0, 1) * 0.9 + (if down then 0.3 else 0)
+	heartbeat.PlaybackSpeed = 0.85 + fear / 250
+	frozenText.Visible = down
+	if down then
+		local helpers = 0
+		for _, id in (current and current.CrewIds or {}) do
+			local p = Players:GetPlayerByUserId(id)
+			if p and p ~= player and not p:GetAttribute("GM_Down") then
+				helpers += 1
+			end
+		end
+		frozenText.Text = if helpers > 0 then "YOU FREEZE — your partner can help you up" else "YOU FREEZE"
+	end
+end)
+
+ContextActionService:BindAction("GM_Torch", function(_, inputState)
+	if inputState == Enum.UserInputState.Begin then
+		RequestEvent:FireServer("Torch")
+	end
+	return Enum.ContextActionResult.Sink
+end, true, Enum.KeyCode.L, Enum.KeyCode.DPadUp)
+ContextActionService:SetTitle("GM_Torch", "Torch")
+ContextActionService:SetPosition("GM_Torch", UDim2.new(1, -150, 1, -150))
+
+-- Falsified numbers flicker and twitch.
+task.spawn(function()
+	while true do
+		task.wait(0.09)
+		for _, plate in CollectionService:GetTagged("GM_NumberPlate") do
+			local l = plate:FindFirstChild("Label", true)
+			if l and plate:GetAttribute("Corrupted") then
+				l.Rotation = math.random(-5, 5)
+				l.TextTransparency = if math.random() < 0.1 then 0.7 else 0
+			end
+		end
+	end
+end)
+
+---------------------------------------------------------------- guide arrows
+-- Glowing chevrons on the ground lead new players along the first steps: board the
+-- truck on day 1, pick up the first bag and carry it to the truck's rear, back to the cab,
+-- and later to the supply counter the first time it opens (and to a due repair).
+local GUIDE_COLOR = Color3.fromRGB(90, 255, 170)
+local GUIDE_SPACING = 3.2
+local GUIDE_MAX = 16
+local guideFolder = Instance.new("Folder")
+guideFolder.Name = "GM_Guide"
+guideFolder.Parent = workspace
+local chevrons = {}
+for k = 1, GUIDE_MAX do
+	local m = Instance.new("Model")
+	for _, side in { -1, 1 } do
+		make("Part", m, {
+			Name = "Wing",
+			Size = Vector3.new(0.35, 0.08, 1.5),
+			Color = GUIDE_COLOR,
+			Material = Enum.Material.Neon,
+			Anchored = true,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+			CastShadow = false,
+		}):SetAttribute("Side", side)
+	end
+	m.Parent = guideFolder
+	chevrons[k] = m
+end
+local guideRing = make("Part", guideFolder, {
+	Name = "Ring",
+	Shape = Enum.PartType.Cylinder,
+	Size = Vector3.new(0.1, 4, 4),
+	Color = GUIDE_COLOR,
+	Material = Enum.Material.Neon,
+	Anchored = true,
+	CanCollide = false,
+	CanQuery = false,
+	CanTouch = false,
+	CastShadow = false,
+})
+
+local function placeChevron(m: Model, pos: Vector3, dir: Vector3, alpha: number)
+	local base = CFrame.lookAt(pos, pos + dir)
+	for _, w in m:GetChildren() do
+		local side = w:GetAttribute("Side")
+		-- Two wings meeting at the front: a ">" pointing along the path.
+		w.CFrame = base * CFrame.new(side * 0.5, 0, -0.1) * CFrame.Angles(0, side * math.rad(40), 0)
+		w.Transparency = alpha
+	end
+end
+
+local function hideGuide()
+	for _, m in chevrons do
+		for _, w in m:GetChildren() do
+			w.Transparency = 1
+		end
+	end
+	guideRing.Transparency = 1
+end
+hideGuide()
+
+local function guideTarget(): BasePart?
+	local s = current
+	local world = workspace:FindFirstChild("GarbageManWorld")
+	if not s or not world or s.Busy then
+		return nil
+	end
+	if not table.find(s.CrewIds or {}, player.UserId) or player:GetAttribute("GM_Down") then
+		return nil
+	end
+	local truck = world:FindFirstChild("Truck")
+	local cab = truck and truck:FindFirstChild("CabDoor")
+	local rear = truck and truck:FindFirstChild("Hopper")
+	if s.Phase == "Depot" then
+		if (s.RepairDue or 0) > 0 then
+			return rear
+		end
+		if s.ShopOpen and not shopVisited then
+			local counter = world:FindFirstChild("Depot") and world.Depot:FindFirstChild("SupplyCounter")
+			return counter and counter:FindFirstChild("Counter")
+		end
+		if s.Day == 1 then
+			return cab
+		end
+	elseif s.Phase == "AtStop" and s.Day == 1 and s.StopIndex == 1 then
+		if not s.PickedUp then
+			local stop = world:FindFirstChild("Runtime") and world.Runtime:FindFirstChild("Stop1")
+			if stop then
+				for _, d in stop:GetDescendants() do
+					if d:IsA("BasePart") and d:GetAttribute("Stop") == 1 then
+						return d
+					end
+				end
+			end
+		elseif not s.Decided then
+			if s.CarrierId == player.UserId then
+				return rear
+			end
+		else
+			return cab
+		end
+	end
+	return nil
+end
+
+local guideParams = RaycastParams.new()
+guideParams.FilterType = Enum.RaycastFilterType.Exclude
+local function groundAt(p: Vector3, exclude): Vector3
+	guideParams.FilterDescendantsInstances = exclude
+	local hit = workspace:Raycast(p + Vector3.new(0, 3, 0), Vector3.new(0, -14, 0), guideParams)
+	return if hit then hit.Position else Vector3.new(p.X, p.Y - 3, p.Z)
+end
+
+RunService.Heartbeat:Connect(function()
+	local target = guideTarget()
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not target or not root or (hum and hum.SeatPart) then
+		hideGuide()
+		return
+	end
+	local world = workspace:FindFirstChild("GarbageManWorld")
+	local exclude = { char, guideFolder, world and world:FindFirstChild("Truck"), world and world:FindFirstChild("Runtime") }
+	local goal = groundAt(target.Position, exclude)
+	local from = groundAt(root.Position - Vector3.new(0, 2, 0), exclude)
+	local flat = Vector3.new(goal.X - from.X, 0, goal.Z - from.Z)
+	local dist = flat.Magnitude
+	local t = os.clock()
+	guideRing.CFrame = CFrame.new(goal + Vector3.new(0, 0.08, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	guideRing.Transparency = 0.35 + 0.3 * math.sin(t * 4)
+	if dist < 1 then
+		for k = 1, GUIDE_MAX do
+			placeChevron(chevrons[k], goal, Vector3.zAxis, 1)
+		end
+		return
+	end
+	local dir = flat / dist
+	-- The chevrons drift toward the goal; they start 2 studs ahead of you and end before it.
+	local shift = (t * 4) % GUIDE_SPACING
+	for k = 1, GUIDE_MAX do
+		local d = 2 + (k - 1) * GUIDE_SPACING + shift
+		local m = chevrons[k]
+		if d > dist - 2.5 then
+			placeChevron(m, goal, dir, 1)
+		else
+			local p = from + dir * d
+			local g = groundAt(Vector3.new(p.X, from.Y + (goal.Y - from.Y) * d / dist, p.Z), exclude)
+			-- Fade in near you and out toward the end of the visible stretch.
+			local alpha = 0.15 + 0.6 * math.clamp((d - (GUIDE_MAX - 3) * GUIDE_SPACING) / (3 * GUIDE_SPACING), 0, 1)
+			alpha = math.max(alpha, 1 - math.clamp((d - 2) / 2, 0, 1))
+			placeChevron(m, g + Vector3.new(0, 0.1, 0), dir, alpha)
+		end
+	end
+end)
+
+-- No glow around the player any more: in the dark the torch (L) is your light.
+-- Scanner tools get hooked per character.
+local function onCharacter(char: Model)
+	local head = char:WaitForChild("Head", 5)
+	local old = head and head:FindFirstChild("Glow")
+	if old then
+		old:Destroy()
+	end
+	watchContainer(char)
+	watchContainer(player:WaitForChild("Backpack", 5))
+	if current then
+		task.defer(setJumping, current.Phase ~= "Driving")
+	end
+end
+player.CharacterAdded:Connect(onCharacter)
+if player.Character then
+	task.spawn(onCharacter, player.Character)
+end
+
+RequestEvent:FireServer("Sync")

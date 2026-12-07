@@ -1,0 +1,236 @@
+# Garbage Man: Do Not Compact — Prototyp (Day 1 + Day 2, 1–2 Spieler)
+
+Horror-Prototyp in Luau: Deponie → Mülltour durch Hollow Lane (10 Häuser, Kreisel am Ende) → Deponie. Zwei Tage, Scanner-Shop, Ton, Koop für 2 Spieler.
+
+## Starten
+
+1. Den Place in Roblox Studio öffnen. Alles ist bereits eingebaut: `Workspace.GarbageManWorld`, `ServerScriptService.GameServer`, `StarterPlayerScripts.GarbageManClient` und `ReplicatedStorage.GarbageMan`.
+2. **Solo:** **Play** (F5) drücken.
+3. **Koop in Studio:** Reiter *Test* → *Clients and Servers* → 2 Spieler → *Start*.
+4. Falls der Place leer ist: den Inhalt von `build/build.luau` in die Studio-Befehlsleiste einfügen (oder per Plugin/MCP ausführen). Das Skript installiert alle Skripte und baut die Welt.
+5. Den Place selbst speichern (Datei → Speichern). Ich habe weder gespeichert noch veröffentlicht.
+
+## Steuerung
+
+| Aktion | Tastatur | Gamepad | Touch |
+|---|---|---|---|
+| Losfahren / Aufheben / Verdichten / Ausstempeln / Shop öffnen | E | X | Prompt antippen |
+| In Quarantäne legen (Container links **oder** rechts am Truck) | F | Y | Prompt antippen |
+| Scanner ausrüsten | 1–4 | Backpack | Slot antippen |
+| Scannen (vor dem Fundstück, max. 12 Studs) | Linksklick | R2 | Tippen |
+| Weiter / Replay / Neuer Lauf | Buttons im Abschlussbericht | – | Buttons |
+
+## Die Straße
+
+- **Hinweg:** Stopps 1–5 auf der Ostseite, ungerade Hausnummern 3, 5, 7, 9, 11.
+- **Kreisel:** Am Ende wendet der Truck.
+- **Rückweg:** Stopps 6–10 auf der Westseite, gerade Hausnummern 12, 10, 8, 6, 4. Danach geht es zurück zur Deponie.
+- **Vorgärten:** Die Häuser stehen weit von der Straße zurück, mit etwa 27 Studs Vorgarten. Der Gartenweg ist von Büschen gesäumt, dazu kommen vier Gartenleuchten pro Weg (einige kaputt, eine flackert) und ein Baum auf dem Rasen. Funktionierende Gartenleuchten beruhigen das Angst-Meter in einem kleinen Umkreis.
+- **Häuser:** Jedes Haus ist hohl. Es hat ein echtes Fenster mit Rahmen und Sprossen, Innenwände mit Tapete, Bilder, Möbel, Satteldach, Schornstein, Veranda-Lampe, Briefkasten und Hecke.
+- **Fensterszenen:** Was man durchs Fenster sieht, ändert sich jeden Tag (`Scene` in `DayConfig`).
+- **Normale Szenen:**
+  - Licht an, jemand auf dem Sofa (`lit_sofa`)
+  - nur Fernsehlicht (`tv_night`)
+  - dunkel (`dark`)
+  - Jalousien zu, Licht an (`blinds_lit`)
+  - Fenster mit Brettern vernagelt (`boarded`)
+  - Küche, jemand steht am Tisch (`lit_kitchen`)
+
+| Fenster-Anomalie | Szene | passt zu |
+|---|---|---|
+| Schwarze Gestalt läuft hinter geschlossenen Jalousien auf und ab | `pacer` | Spectral |
+| Blasse Gestalt steht an der Scheibe, der Kopf folgt dir | `stare` | Spectral |
+| Scheibe von innen vereist | `frost` | Spectral |
+| Deckenlicht blinkt im Takt des Rückfahrwarners | `blink` | Electronic |
+| Fernseher zur Straße gedreht, zeigt Rauschen | `static_tv` | Electronic |
+| Zwei identische Bewohner nebeneinander | `twins` | Duplicate |
+| Raum pulsiert kränklich grün | `green` | Radioactive |
+
+Die Fenster-Anomalie verrät die Art der Anomalie im Müll vor dem Haus. Vernagelte oder dunkle Fenster sind nur Atmosphäre.
+
+## Koop (2 Spieler)
+
+- Die ersten zwei Spieler bilden die **Crew**. Jeder weitere schaut nur zu („WATCHING — the crew is full“).
+- **Fahren:** Jeder aus der Crew kann losfahren. Beide fahren mit, auf Fahrer- und Beifahrersitz, egal wo sie gerade stehen.
+- **Tragen:** Wer den Fund aufhebt, trägt ihn und entscheidet über ihn: Verdichter am Heck oder einer der beiden Quarantäne-Container. Der Partner sieht im HUD, wer trägt.
+- **Geteilt:** Geldbeutel, Scanner und die Ladungen gehören der Crew. Beide haben jeden gekauften Scanner im Inventar, aber jeder Scanner hat nur eine Ladung pro Tag für die ganze Crew. Scan-Ergebnisse sehen beide.
+- **Respawn:** Stirbt oder respawnt der Träger, liegt der Fund wieder am Bordstein. Verlässt ein Spieler das Spiel, rückt ein Zuschauer nach. Ist niemand mehr da, wird der Lauf zurückgesetzt.
+- **Kamera:** Beim Start und beim Aussteigen steht sie frei hinter der Figur.
+- **Spielerlimit:** Damit veröffentlichte Server nicht mehr als 2 Spieler aufnehmen, *Game Settings → Places → Max Players = 2* setzen. Das kann ich per Skript nicht.
+
+## Day 1 — FIRST ROUTE
+
+| Stopp | Nr. | Fund | Fenster |
+|---|---|---|---|
+| 1 | 3 | normaler Sack | Sofa, Licht an |
+| 2 | 5 | Sack mit wanderndem Schatten (Spectral) | Gestalt hinter Jalousien |
+| 3 | 7 | normaler Sack in der Tonne | dunkel |
+| 4 | 9 | Tonne piept wie der Rückfahrwarner (Electronic) | Licht blinkt im Piep-Takt |
+| 5 | 11 | Sack bleibt trotzdem in der Tonne (Duplicate) | Zwillinge |
+| 6 | 12 | normaler Sack | Fernsehlicht |
+| 7 | 10 | normaler Sack in der Tonne | vernagelt |
+| 8 | 8 | eiskalter Sack (Spectral) | blasse Gestalt starrt |
+| 9 | 6 | normaler Sack | Küche |
+| 10 | 4 | Funkrauschen aus der Tonne (Electronic) | Fernseher mit Rauschen |
+
+Eine verdichtete Anomalie verfälscht die Hausnummer des nächsten Stopps zu „13“. Beim letzten Stopp trifft es das Hallenschild („BAY 13“). Lohn: 60 $ Basis, +8 $ pro richtiger Entscheidung, −6 $ pro Fehlalarm, −15 $ pro verdichteter Anomalie.
+
+## Shop & Scanner (ab Day 2)
+
+Der **SUPPLY COUNTER** links im Depot ist nur in der Depot-Phase geöffnet. Jeder Scanner erkennt genau eine Anomalie-Art und hat **eine Ladung pro Tag**.
+
+| Scanner | Preis | Erkennt |
+|---|---|---|
+| Geiger Counter | 55 $ | Radioactive |
+| Ghost Scanner | 60 $ | Spectral |
+| Frequency Scanner | 45 $ | Electronic |
+| Mass Scale | 40 $ | Duplicate |
+
+## Day 2 — SECOND ROUTE
+
+| Stopp | Nr. | Fund | Fenster |
+|---|---|---|---|
+| 1 | 3 | doppelt schwerer Sack (Duplicate), Träger läuft langsam | Zwillinge hinten im Raum |
+| 2 | 5 | grün glühender Sack (Radioactive) | grünes Licht |
+| 3 | 7 | Quietsch-Sack in der Tonne (harmlos, Köder) | Jalousien, Licht an |
+| 4 | 9 | eiskalter Sack (Spectral) | nur die Fensterecken vereist |
+| 5 | 11 | Funkrauschen aus der Tonne (Electronic) | Fernseher mit Rauschen |
+| 6 | 12 | normaler Sack | vernagelt |
+| 7 | 10 | Sack mit wanderndem Schatten (Spectral) | blasse Gestalt starrt |
+| 8 | 8 | normaler Sack in der Tonne | Fernsehlicht |
+| 9 | 6 | piepende Tonne (Electronic) | Licht blinkt jeden 2. Takt |
+| 10 | 4 | normaler Sack | Küche |
+
+Lohn: 70 $ Basis, +10 $ pro richtiger Entscheidung, −8 $ pro Fehlalarm, −20 $ pro verdichteter Anomalie. Danach: **Replay Day 2** oder **New run from Day 1**.
+
+## Polish (Runde 1–3)
+
+- **Truck:** Die Räder rollen mit, und der Aufbau nickt beim Anfahren und Bremsen leicht. Beim Rückwärtsfahren brennen weiße Rückfahrscheinwerfer, das Dachwarnlicht blinkt bei laufendem Motor.
+- **Truck-Look (Build 17):** Weiß-roter Einsatzwagen der Firma **BAG BUSTERS** („Paranormal Waste Removal · Night Shift“). Das Firmenlogo (gelber Ring, schwarzer Müllsack, gelber Schrägstrich, schwarzes Namensband) ist aus GUI-Formen nachgebaut, es braucht also keinen Bild-Upload. Es steht auf beiden Koffer-Seiten, auf der Fahrertür über „UNIT 13“ und beleuchtet an der Wand der Abladebucht im Depot. Rot-weißer Lichtbalken auf der Kabine (blinkt im Wechsel), orange Rundumleuchte hinten, Dachträger mit Gasflaschen, Schlauchtrommel, Werkzeugkiste, Scanner-Kasten, Radarschüssel und Antennen. Hinten steht „IF IT MOVES, DON'T COMPACT IT“. Name und Slogan stehen als `COMPANY` und `TAGLINE` in `WorldBuilder.luau`, das Logo in `busterLogo()`. Hinweis: Der Name spielt auf eine bekannte Filmmarke an, das bleibt ein gewisses Risiko einer Meldung auf Roblox.
+- **Kamera im Truck:** Wer in der Ich-Perspektive einsteigt, bleibt darin und schaut durch die Windschutzscheibe nach vorn. Wer in der 3rd-Person-Ansicht einsteigt, bekommt eine weite Ansicht von hinten (Zoom 28 bis 55+). Beim Aussteigen kommt der vorige Zoom zurück.
+- **Tragen:** Die Figur hält die Arme nach vorn, beim schweren Sack tiefer. Der Server markiert den Träger (`GM_Carry`), jeder Client biegt die Arme nach der Laufanimation. Das funktioniert mit klassischen und mit den neuen Avatar-Gelenken.
+- **Entscheidung sichtbar:** Beim Verdichten schlägt das Pressblech über dem Einfüllschacht herunter. Bei Quarantäne schwingt die Klappe auf und wieder zu. Die „QUARANTINE“-Schrift sitzt auf der Klappe selbst.
+- **Tutorial:** Auf Day 1 zeigen die Stopps 1–3 Tipps, auf Day 2 erklärt Stopp 1 die Scanner (`Coach` in `DayConfig`).
+- **Häuser:** Drei Formen im Wechsel: Garage mit Auto in der Einfahrt, überdachte Veranda mit Geländer, zweites Stockwerk mit Vorhang am oberen Fenster. Dazu verschiedene Dachfarben, Lattenzäune, Deko-Mülltonnen, ein Kinderfahrrad und zwei flackernde Straßenlampen.
+- **Ton:** Lautstärke-Gruppen in `Sounds.Groups` (Umgebung, Effekte, Truck, Häuser). Die Grillen werden leiser, solange der Motor läuft. Durchs Fenster hörbar sind Fernsehgemurmel, Rauschen, Brummen (grüner Raum), Glühbirnen-Summen (blinkendes Licht) und Wind (vereistes Fenster).
+- **Lesbarkeit:** Am kalten Sack steigt kalter Nebel auf (eingebaute Rauch-Textur). Der wandernde Schatten bewegt sich deutlicher, das radioaktive Glühen pulsiert stärker.
+
+- **Runde 3:**
+  - **Ein- und Aussteigen:** kurze Abblende und Türgeräusch. Beim Halten zischt die Druckluftbremse.
+  - **Rückwärtsfahren:** Der Truck setzt nur noch an Tonnen zurück und piept dabei. Säcke am Bordstein fährt er direkt an.
+  - **Bewohner:** schlanker und mit Haaren, die vor dem Fernseher nicken ein. Anomalie-Figuren bleiben glatzköpfig und starr.
+  - **Depot:** ein zweiter, abgestellter Truck, Hoflampen, Pfützen, die Schilder „DAYS WITHOUT INCIDENT: 0“ und „DO NOT COMPACT WHAT YOU CANNOT NAME“, ein Leuchtstreifen unter der Quarantänewand.
+  - **Day 2 subtiler:** Die Zwillinge stehen hinten im Raum, das Licht blinkt nur jeden zweiten Takt, nur die Fensterecken sind vereist.
+  - **Scanner teurer:** Geiger 55 $, Ghost 60 $, Frequency 45 $, Scale 40 $. Nach einem perfekten Day 1 (140 $) reicht es für zwei.
+  - **Beim Tragen:** Der Sack raschelt beim Gehen.
+  - **Bericht:** Die Zeilen werden nacheinander gestempelt. Ab Day 2 steht darunter die Bilanz des ganzen Laufs.
+  - **HUD:** Die Stopp-Leiste ● ◉ ○ zeigt den Fortschritt.
+  - **Shop-Karten:** ein drehendes 3D-Modell des Scanners und die passenden Fenster-Hinweise.
+  - **Leistung:** Lichter in Häusern weiter als 150 Studs von der Kamera entfernt sind aus.
+
+## Die Nacht: wahre Gestalten und Ausbrüche
+
+Nach dem Ausstempeln folgt ein kurzes Zwischenspiel („THAT NIGHT…“, 8–12 s), erst danach kommt der Bericht. Die Kamera schwenkt auf das Quarantänefenster. Jeder gesicherte Fund zeigt dort seine wahre Gestalt:
+
+| Anomalie | wahre Gestalt |
+|---|---|
+| wandernder Schatten | **GHOST**: schimmernde, schwebende Gestalt mit leeren Augen |
+| kalter Sack | **FROST WRAITH**: dünne Eisgestalt mit weißen Augen, Eiszapfen und kaltem Nebel |
+| piepende Tonne | **MIMIC**: die Tonne hat Zähne, ein rotes Auge blinkt |
+| Funkrauschen | **STATIC HEAD**: Gestalt mit Fernseher-Kopf, der Bildschirm rauscht |
+| bleibt in der Tonne | **DOPPELGANGER**: Müllmann in eurem Overall, ohne Gesicht |
+| doppelt schwer | **FLESH MASS**: atmender Fleischklumpen mit einem Auge |
+| grünes Glühen | **TOXIC WASTE**: leckendes Fass, leuchtende Pfütze, aufsteigende Funken |
+| Fehlalarm | **JUST TRASH**: aufgerissener Sack, Dose, Bananenschale |
+
+- **Reparatur:** Ist etwas ausgebrochen, ist der Einfüllschacht am nächsten Morgen noch aufgerissen. Erst nach der Reparatur am Heck (E halten, 35 $ plus 15 $ je weiterem Ausbrecher) kann man losfahren. Das Geld wird auch abgebucht, wenn der Geldbeutel dadurch ins Minus geht. Mit Minus kann man im Shop nichts kaufen.
+- **Ausbruch:** Wurde eine Anomalie verdichtet, zeigt das Zwischenspiel danach den Truck. Der Einfüllschacht ist von innen aufgerissen, mit Kratzspuren, und eine dunkle Spur führt zum Tor. Der Bericht vermerkt den Ausbruch.
+- **Am nächsten Morgen:** Die enthüllten Gestalten stehen noch hinter Glas. Die entkommenen stehen in ihrer wahren Gestalt an der Route (Rasen bei Nr. 3/5, Rasen bei Nr. 10/8, Kreisel-Insel) und schauen zu. Kommt man näher als 28 Studs, sind sie weg, mit Schlag-Sound und Untertitel. Sie verfolgen niemanden.
+- **Replay und neuer Lauf:** Replay eines Tages nutzt die Nacht davor. „New run“ löscht alles.
+
+## Draußen: Taschenlampe, Angst, Zusatz-Müll
+
+- **Taschenlampe:** Taste **L** (Gamepad: Steuerkreuz hoch, auf dem Handy ein eigener Knopf). Sie leuchtet für beide Spieler sichtbar. Der Akku läuft beim Leuchten leer (etwa 5 Minuten) und ist jeden Morgen wieder voll. Das HUD zeigt „TORCH ON/OFF xx% [L]“.
+- **Angst-Meter (NERVES)** steigt nur draußen an einem Stopp:
+  - schneller im Dunkeln, also abseits der Straßenlampen und ohne Lampe
+  - schneller nahe einer Anomalie oder einer ausgebrochenen Gestalt
+  - schneller, wenn der Partner weit weg ist (über 45 Studs)
+  - langsamer nahe am Truck und mit Lampe unter einer Laterne
+  - sinkt im Fahrerhaus und im Depot
+  - Ab etwa der Hälfte zieht sich der Bildrand zu und ein Herzschlag setzt ein.
+- **Erstarren:** Ist der Balken voll, kann man sich nicht mehr bewegen und lässt fallen, was man trägt. Im Koop hilft der Partner per E-gedrückt-Halten („Help up“), danach liegt die Angst bei 35 %. Hilft niemand innerhalb von 30 s, oder sind alle erstarrt (solo: sofort), folgt der **Blackout**.
+- **Blackout:** „EVERYTHING GOES BLACK“, dann die Nacht (wahre Gestalten, Ausbrüche), dann „YOU WAKE UP AT HOME“ im Schlafzimmer. Der Tag ist vorbei. Alles bis dahin Entschiedene zählt. Restliche Stopps sind „NOT COLLECTED“, der Grundlohn wird anteilig gezahlt.
+- **Zusatz-Müll zu Fuß:** An manchen Stopps liegt zusätzlich Müll im Vorgarten oder im dunklen Hinterhof. Das Ziel zeigt „+1 extra pickup nearby on foot“. Gleiche Regeln wie beim normalen Müll und eigene Zeilen im Bericht („Extra“). Er bringt Geld, kostet aber Nerven. Losfahren geht erst, wenn niemand mehr etwas trägt.
+- **Interaktive Säcke:**
+  - **Sack mit Beinen** (Hinterhof): läuft weg, wenn man ihm zu nahe kommt, bis zu 4-mal. Im Lichtkegel der Taschenlampe erstarrt er. Wahre Gestalt: **SCUTTLER**.
+  - **Klemmender Deckel:** lange gedrückt halten („Pry open“), von innen klopft es.
+  - **Aufgeweichter Sack** („Soggy bag — don't jump“): Man trägt ihn langsamer, und wer springt, zerreißt ihn und muss ihn neu aufheben.
+- **Pro Tag:**
+  - Day 1: Zusatz-Sack bei Nr. 5 (Vorgarten), Sack mit Beinen hinter Nr. 12.
+  - Day 2: klemmende Tonne mit Funkrauschen hinter Nr. 7, aufgeweichter Sack bei Nr. 11, Sack mit Beinen hinter Nr. 8. Außerdem eine klemmende Tonne an Stopp 8 und ein aufgeweichter Sack an Stopp 10.
+
+## Fahren und Kartenrand
+
+- Der Truck fährt zusammenhängende Strecken in einem Zug: Er beschleunigt, fährt mit konstanter Geschwindigkeit und bremst nur vor langsameren Abschnitten und am Ziel. Den Kreisel fährt er in feinen 15°-Schritten flüssig. Rückwärts setzt er nur an Tonnen zurück.
+- **Heimfahrt:** Der Truck fährt vorwärts durchs Tor und nose-first in die Halle. Über Nacht wird er umgedreht.
+- **Kartenrand:** Die Standard-Grundplatte der Vorlage wird zu dunkler Wiese, die Kachel-Textur wird unsichtbar. Hinter den unsichtbaren Wänden läuft rundum ein Waldgürtel aus Unterholz und Baumkronen. Durch den Nebel ragen ein Wasserturm („HOLLOW LANE“) und ein Funkmast mit blinkendem rotem Licht. Das sind etwa 180 Teile ohne Kollision und ohne Schatten.
+
+## Ton
+
+Alle IDs stehen in `src/shared/Sounds.luau`. Lange Clips werden über `Sounds.Trim` gekürzt. Quellen: kostenlose Creator-Store-Audios von ProSoundEffects bzw. APMOfficial (von Roblox lizenziert). Der Rückfahrpiepser stammt von Andrewdude302 (öffentlich).
+
+## Struktur
+
+```
+src/shared/   Layout (Straße, Route, Kreisel, Startpunkte), DayConfig, FindCatalog, ScannerCatalog, Sounds
+src/server/   GameServer (Crew, Remotes, Validierung, Geld/Shop/Scan), TourState, DepotPresenter,
+              FindModels, TruckDriver (2 Sitze), Scanners, WorldBuilder (Häuser, Kreisel), HouseScenes
+src/client/   GarbageManClient (HUD, Crew-Anzeige, Shop, Untertitel, Effekte, Fenster-Animationen, Ton)
+tools/        make_build.ps1 → build/build.luau
+```
+
+Der Server ist autoritativ für Tag, Phase, Stopp, Crew, Träger, Entscheidungen, Quarantäne, Geld, Besitz und Ladungen. Alles liegt nur im Speicher des laufenden Spiels: kein DataStore, keine Verfolgungs-KI, kein freies Fahren.
+
+Nur in Studio gibt es zum Debuggen `ServerStorage.GMDebug` (BindableFunction). Befehle:
+- `state`, `crew`, `as k` (handelt als Crew-Mitglied k)
+- `goto`: cab, rear, lockerR, find, house i, clock, window, shop, far
+- `act`: Depart, PickUp, Compact, Quarantine, ClockOut, Continue, Replay, NewGame, OpenShop, Buy id, Scan id
+- `wallet [n]`, `tools`, `plates`, `window`
+
+## Bekannte offene Punkte
+
+- **Kartengrenze:** Unsichtbare Wände (80 Studs hoch) und eine Decke umschließen Depot und Straße, über die Zäune springt man nicht mehr raus.
+
+- **Beleuchtung (neues Lichtsystem, Build 16):** Das Spiel setzt selbst *Lighting Style = Realistic* (harte, lange Schatten, Lampen bilden Lichtinseln) und *Prioritize Lighting Quality*. Dazu kommen ein kühles, entsättigtes Color Grading (`GM_Grade`), Bloom nur für wirklich helle Lampen, keine Sonnenstrahlen und eine leichte Unschärfe in der Ferne. Von Hand muss nichts mehr eingestellt werden.
+- **Kein Eigenleuchten mehr:** Die Spielfigur hat kein eigenes Licht mehr. Im Dunkeln hilft nur die Taschenlampe (L).
+- **Pfeilpfad (Tutorial):** Grün leuchtende Pfeile am Boden mit einem pulsierenden Ring am Ziel. Sie führen an Tag 1 zur Kabinentür, am ersten Stopp zum Müllbeutel, dann zum Heck des Trucks und zurück zur Kabine. Später führen sie zur Ausgabetheke, sobald der Shop zum ersten Mal offen ist (bis man ihn einmal geöffnet hat), und zum Heck, wenn eine Reparatur fällig ist. Die Pfeile gibt es nur auf dem eigenen Bildschirm (Client).
+- Animationen, die beim Rendern laufen (Pressblech, Klappe, Fernsehflackern, Blinken), habe ich nur im Code geprüft. Studio rendert im Hintergrund nicht, deshalb lassen sie sich über MCP nicht testen. Bitte einmal mit Studio im Vordergrund ansehen.
+
+- **Koop mit 2 echten Clients ist nicht getestet**, auch das Wiederbeleben nicht. Über MCP kann Studio nur einen Spieler starten. Getestet sind die Crew-Logik mit einem Spieler, die Sitze, das Tragen und die beiden Quarantäne-Container. Bitte einmal mit *Clients and Servers*, 2 Spieler, durchspielen.
+- Das Antippen per Touch (Prompts, Scanner) wurde nicht mit einem echten Tap geprüft.
+- Der Place ist noch nicht umbenannt. Dafür fehlt der Open-Cloud-Scope `universe.place:write`.
+- Nach Day 2 ist Schluss, Day 3 ist nicht gebaut.
+- Die Sounds wurden auf Laden und Abspielen geprüft, aber nicht angehört.
+
+## Nacht zuhause (Build 18)
+
+- **Ablauf:** Nach Feierabend (oder einem Blackout) und der Nachtsequenz wird die Crew wirklich nach Hause teleportiert. Das Haus hat Schlafzimmer, Flur, Bad und Wohnzimmer mit Küchenecke.
+- **Was nach Hause folgt:** jede Anomalie des Tages, die verdichtet oder verpasst wurde. Gesicherte bleiben in der Quarantäne. Jede zeigt sich in einem Raum und hat ein Gegenmittel, das Geld kostet.
+- **Tragegeräusche:** Ein getragener Sack raschelt beim Laufen. Normaler Müll klappert zusätzlich (Dosen, Flaschen), Anomalien rascheln nur.
+- **HUD:** Rechts steht die Liste der Anomalien mit Zeichen, Raum, Gegenmittel und Preis, dazu ein Countdown (100 s).
+- **Schlafen:** Am Bett kann man schlafen gehen (E). Spätestens nach Ablauf der Zeit schläft man von selbst ein.
+- **Jumpscare:** Was dann noch aktiv ist, springt dich an. Licht aus, die wahre Gestalt stürzt auf die Kamera zu, mit Knall, Rauschen, rotem Blitz und Wackeln. Das passiert für bis zu drei Anomalien nacheinander.
+- **Folge am nächsten Tag:** Die Angst-Leiste steigt +25 % schneller pro übrig gebliebener Anomalie (höchstens ×2). Das steht auch als Ziel im Depot.
+- **Danach:** Morgens im Bett kommt der Schichtbericht. Er enthält jetzt die Zeile „Night at home: x / y countered ($ spent)“.
+- Gegenmittel gehen nicht ins Minus. Wer das Geld nicht hat, kann das Gegenmittel nicht nehmen.
+- **Dateien:** `src/shared/HomeCatalog.luau` (Anomalien, Gegenmittel, Preise, Zeit) und `src/server/HomeNight.luau` (schaltet Zeichen, Geräusche, Gegenmittel und Jumpscare-Figuren). Das Haus selbst steht in `WorldBuilder.buildHome`.
+- **Test im Studio:** `GMDebug:Invoke("act", "HomeNow", "shadow", "cold")` springt direkt in die Nacht zuhause. Dazu gibt es `goto station <variante>`, `act Counter <variante>` und `act Sleep`.
+- Die komplette Liste aller Anomalien mit Eigenschaften und Gegenmitteln steht in [ANOMALIEN.md](ANOMALIEN.md).
+
+## Beutel zu Fuß an anderen Häusern
+
+- **Abholen:** Solange der Truck steht, lässt sich der Beutel jedes noch offenen Hauses aufheben. Man trägt ihn zu Fuß zum Truck und entscheidet dort: Presse oder Quarantäne.
+- **Weiterfahrt:** Der Truck überspringt Häuser, die schon erledigt sind, und fährt zum nächsten offenen Stopp. Ist alles erledigt, fährt er zurück ins Depot.
+- **Anomalien:** Ein Beutel fängt erst an zu piepen, rauschen oder klopfen, wenn jemand aus der Crew näher als 30 Studs herankommt.
+- **Risiko:** Weite Wege im Dunkeln lassen die Angst-Leiste steigen.
+- Der Tipp an Tag 1, Stopp 3 erklärt das kurz.
