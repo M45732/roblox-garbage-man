@@ -1446,7 +1446,8 @@ task.spawn(function()
 		local char = player.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
 		local head = char and char:FindFirstChild("Head")
-		local lamp = head and head:FindFirstChild("Torch")
+		local fl = char and char:FindFirstChild("Flashlight")
+		local lamp = fl and fl:FindFirstChild("Torch", true)
 		if root and lamp then
 			local cold = false
 			for _, b in CollectionService:GetTagged("GM_Cold") do
@@ -1456,14 +1457,14 @@ task.spawn(function()
 				end
 			end
 			if cold then
-				lamp.Brightness = if math.random() < 0.35 then 0.05 else 2.4
+				lamp.Brightness = if math.random() < 0.35 then 0.05 else 6
 				if os.clock() - lastCold > 9 then
 					lastCold = os.clock()
 					play2D(Sounds.Cold, 0.5)
 					subtitle("[Your breath fogs. The torch stutters.]", 3)
 				end
 			else
-				lamp.Brightness = 2.4
+				lamp.Brightness = 6
 			end
 		end
 	end
@@ -1634,6 +1635,23 @@ RunService.Stepped:Connect(function()
 					else
 						rot = CFrame.Angles(0, 0, if j[2] == "Right Shoulder" then angle else -angle) -- R6
 					end
+					joint.Transform = rot * joint.Transform
+				end
+			end
+		elseif char and p:GetAttribute("GM_Torch") then
+			-- Torch on: the right arm holds the flashlight out in front. Your own arm follows
+			-- the camera up and down; the partner's points slightly down the road.
+			local pitch = math.rad(-8)
+			if p == player then
+				pitch = math.asin(math.clamp(workspace.CurrentCamera.CFrame.LookVector.Y, -0.85, 0.85))
+			end
+			local angle = math.rad(81) + pitch -- the idle hand already tilts the barrel ~9° up
+			for k = 1, 3, 2 do
+				local j = CARRY_ARMS[k]
+				local holder = char:FindFirstChild(j[1])
+				local joint = holder and holder:FindFirstChild(j[2])
+				if joint and (joint:IsA("Motor6D") or joint:IsA("AnimationConstraint")) then
+					local rot = if j[3] == 1 then CFrame.Angles(angle, 0, 0) else CFrame.Angles(0, 0, angle)
 					joint.Transform = rot * joint.Transform
 				end
 			end

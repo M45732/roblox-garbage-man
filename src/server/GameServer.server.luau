@@ -59,7 +59,7 @@ local BATTERY_DRAIN = 0.3 -- percent per second while on
 local RUNNER_TRIGGER = 13 -- flees when someone comes this close (unless lit)
 local RUNNER_MAX_ESCAPES = 4
 local TORCH_CONE = math.cos(math.rad(32))
-local TORCH_RANGE = 40
+local TORCH_RANGE = 60
 local IS_STUDIO = RunService:IsStudio()
 
 local currentDay = 1
@@ -1291,26 +1291,82 @@ function Actions.Unload(player: Player)
 end
 
 ---------------------------------------------------------------- torch
--- A torch light on every crew member's head, switched by the server so the partner sees
--- it too. The battery (GM_Battery) drains while it is on and refills every morning.
+-- A real flashlight in every crew member's right hand (switched by the server so the
+-- partner sees it too). The clients raise the arm while it is on and aim it along the
+-- view. The battery (GM_Battery) drains while it is on and refills every morning.
+local TORCH_BRIGHTNESS = 6
 local function torchLight(player: Player): SpotLight?
-	local head = player.Character and player.Character:FindFirstChild("Head")
-	if not head then
+	local char = player.Character
+	local hand = char and (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")) :: BasePart?
+	if not hand then
 		return nil
 	end
-	local l = head:FindFirstChild("Torch") :: SpotLight?
-	if not l then
-		l = Instance.new("SpotLight")
+	local model = char:FindFirstChild("Flashlight")
+	if not model then
+		model = Instance.new("Model")
+		model.Name = "Flashlight"
+		-- The beam leaves the hand along its -Y axis (the arm's pointing direction).
+		local grip = if hand.Name == "RightHand" then CFrame.new(0, -0.35, 0) else CFrame.new(0, -1.05, 0)
+		local function piece(name, size, offset: CFrame, color, material)
+			local p = Instance.new("Part")
+			p.Name = name
+			p.Shape = Enum.PartType.Cylinder
+			p.Size = size
+			p.Color = color
+			p.Material = material
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			p.Massless = true
+			p.CastShadow = false
+			-- A cylinder's axis is its X; turn it to run along the hand's -Y.
+			p.CFrame = hand.CFrame * grip * offset * CFrame.Angles(0, 0, math.rad(90))
+			local w = Instance.new("WeldConstraint")
+			w.Part0 = hand
+			w.Part1 = p
+			w.Parent = p
+			p.Parent = model
+			return p
+		end
+		piece("Body", Vector3.new(1.3, 0.32, 0.32), CFrame.new(0, -0.35, 0), Color3.fromRGB(32, 32, 34), Enum.Material.Metal)
+		piece("Grip", Vector3.new(0.5, 0.36, 0.36), CFrame.new(0, -0.15, 0), Color3.fromRGB(150, 30, 30), Enum.Material.Plastic)
+		local lens = piece("Lens", Vector3.new(0.3, 0.46, 0.46), CFrame.new(0, -1.1, 0), Color3.fromRGB(70, 70, 72), Enum.Material.Metal)
+		-- The light sits on its own invisible part whose Front face looks down the barrel.
+		local emit = Instance.new("Part")
+		emit.Name = "Emitter"
+		emit.Size = Vector3.new(0.1, 0.1, 0.1)
+		emit.Transparency = 1
+		emit.CanCollide, emit.CanQuery, emit.CanTouch, emit.Massless = false, false, false, true
+		emit.CFrame = hand.CFrame * grip * CFrame.new(0, -1.3, 0) * CFrame.Angles(math.rad(-90), 0, 0)
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = hand
+		w.Part1 = emit
+		w.Parent = emit
+		emit.Parent = model
+		local l = Instance.new("SpotLight")
 		l.Name = "Torch"
 		l.Face = Enum.NormalId.Front
 		l.Range = TORCH_RANGE
-		l.Angle = 55
-		l.Brightness = 2.4
+		l.Angle = 50
+		l.Brightness = TORCH_BRIGHTNESS
 		l.Color = Color3.fromRGB(255, 244, 220)
 		l.Shadows = true
-		l.Parent = head
+		l.Enabled = false
+		l.Parent = emit
+		-- A little spill so the ground right in front of you is not pitch black.
+		local fill = Instance.new("PointLight")
+		fill.Name = "TorchFill"
+		fill.Range = 9
+		fill.Brightness = 0.6
+		fill.Color = Color3.fromRGB(255, 236, 205)
+		fill.Shadows = false
+		fill.Enabled = false
+		fill.Parent = emit
+		lens:SetAttribute("OffColor", lens.Color)
+		model.Parent = char
 	end
-	return l
+	local emit = model:FindFirstChild("Emitter")
+	return emit and emit:FindFirstChild("Torch") :: SpotLight?
 end
 
 local function setTorch(player: Player, on: boolean)
@@ -1321,6 +1377,15 @@ local function setTorch(player: Player, on: boolean)
 	local l = torchLight(player)
 	if l then
 		l.Enabled = on
+		local fill = l.Parent and l.Parent:FindFirstChild("TorchFill") :: Light?
+		if fill then
+			fill.Enabled = on
+		end
+		local lens = l.Parent and l.Parent.Parent and l.Parent.Parent:FindFirstChild("Lens") :: BasePart?
+		if lens then
+			lens.Color = if on then Color3.fromRGB(255, 246, 225) else lens:GetAttribute("OffColor") or lens.Color
+			lens.Material = if on then Enum.Material.Neon else Enum.Material.Metal
+		end
 	end
 	player:SetAttribute("GM_Torch", on)
 end

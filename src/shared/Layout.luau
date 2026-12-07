@@ -200,7 +200,8 @@ end
 Layout.HeapCenter = Layout.P(0, 0, -76)
 
 -- Home: the crew's house far outside the playable area (night at home, wake-up shot).
-Layout.Home = CFrame.new(Layout.P(-260, 0, -80))
+-- Lifted a little: its floors must not share a plane with the baseplate below (flicker).
+Layout.Home = CFrame.new(Layout.P(-260, 0.3, -80))
 -- Where the crew stands when they get home at night (bedroom, facing the door).
 Layout.HomeStarts = {
 	Layout.Home * CFrame.lookAt(Vector3.new(-3, 3, -3.5), Vector3.new(8, 3, -3.5)),

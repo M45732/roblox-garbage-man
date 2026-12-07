@@ -11,7 +11,7 @@ local P = Layout.P
 
 local WorldBuilder = {}
 local WORLD_NAME = "GarbageManWorld"
-local BUILD_VERSION = 20
+local BUILD_VERSION = 21
 
 local C = {
 	Asphalt = Color3.fromRGB(34, 34, 37),
@@ -1366,15 +1366,51 @@ local function buildHome(root)
 		return p
 	end
 	local no = { CanCollide = false }
+	-- A window in an outer wall (the wall itself leaves the hole). `axis` is the wall's
+	-- normal ("X" or "Z"), `inward` (+1/-1) which side of it the room is on.
+	-- Prepared for a later window anomaly: the glass is tagged GM_HomeWindow and carries
+	-- WindowId and OutsideCF (a spot just outside, facing in); a hidden curtain
+	-- (HomeWindowCurtain = id, ShowT) can be drawn by setting its Transparency to ShowT.
+	local function window(id: string, x, y, z, axis: string, w, ht, inward: number, frosted: boolean?)
+		local cf = h * CFrame.new(x, y, z) * (if axis == "X" then CFrame.Angles(0, math.rad(90), 0) else CFrame.identity)
+		local trim = Color3.fromRGB(226, 222, 210)
+		local glass = part(f, "WindowPane", Vector3.new(w, ht, 0.1), cf, if frosted then Color3.fromRGB(200, 210, 215) else Color3.fromRGB(26, 34, 48), {
+			Material = Enum.Material.Glass,
+			Transparency = if frosted then 0.25 else 0.55,
+			CanCollide = true,
+		})
+		glass:SetAttribute("WindowId", id)
+		glass:SetAttribute("OutsideCF", cf * CFrame.new(0, -0.5, -inward * 2.5) * CFrame.Angles(0, if inward > 0 then math.pi else 0, 0))
+		CollectionService:AddTag(glass, "GM_HomeWindow")
+		-- Frame and sill sit inside the opening, so none of their faces share a plane
+		-- with the wall's reveal (that flickers).
+		for _, sx in { -1, 1 } do
+			part(f, "WindowFrame", Vector3.new(0.25, ht - 0.2, 0.56), cf * CFrame.new(sx * (w / 2 - 0.125), 0.1, 0), trim, no)
+		end
+		part(f, "WindowFrame", Vector3.new(w - 0.5, 0.25, 0.56), cf * CFrame.new(0, ht / 2 - 0.125, 0), trim, no)
+		part(f, "WindowSill", Vector3.new(w + 0.6, 0.2, 1.1), cf * CFrame.new(0, -ht / 2 + 0.1, inward * 0.25), trim, no)
+		if not frosted then
+			part(f, "WindowMullion", Vector3.new(0.12, ht - 0.45, 0.16), cf * CFrame.new(0, -0.025, 0), trim, no)
+		end
+		local curtain = part(f, "WindowCurtain", Vector3.new(w + 0.4, ht + 0.3, 0.08), cf * CFrame.new(0, 0.1, inward * 0.6), Color3.fromRGB(110, 40, 40), {
+			Material = Enum.Material.Fabric,
+			CanCollide = false,
+		})
+		curtain:SetAttribute("HomeWindowCurtain", id)
+		curtain:SetAttribute("ShowT", 0)
+		curtain.Transparency = 1
+		return glass
+	end
 
 	---------------------------------------------------------------- bedroom (x -8..8, z -7..7)
 	hp("Floor", Vector3.new(16, 0.4, 14), 0, -0.2, 0, Color3.fromRGB(110, 80, 56), { Material = Enum.Material.WoodPlanks })
 	hp("Ceiling", Vector3.new(16, 0.4, 14), 0, 9.2, 0, Color3.fromRGB(200, 196, 186))
-	hp("WallBack", Vector3.new(16, 9, 0.4), 0, 4.5, 7, wallC)
+	xWall("WallBack", 7, -8, 8, { { X0 = -6.5, X1 = -3.5, Y0 = 3.5, Y1 = 6.5 } })
 	hp("WallLeft", Vector3.new(0.4, 9, 14), -8, 4.5, 0, wallC)
 	zWall("WallRight", 8, -7, 7, { { Z0 = -5, Z1 = -1.5, Y0 = door.Y0, Y1 = door.Y1 } })
 	wallWithHoles(f, "WallFront", h * CFrame.new(0, 0, -7), 16, 9, 0.4, { { X0 = -2.5, X1 = 2.5, Y0 = 3, Y1 = 7 } }, wallC)
-	hp("WindowGlass", Vector3.new(5, 4, 0.1), 0, 5, -7, Color3.fromRGB(170, 190, 215), { Material = Enum.Material.Glass, Transparency = 0.5 })
+	window("bedroom", 0, 5, -7, "Z", 5, 4, 1)
+	window("bedroom_back", -5, 5, 7, "Z", 3, 3, -1)
 	local dawn = hp("Dawn", Vector3.new(5, 4, 0.1), 0, 5, -7.6, Color3.fromRGB(200, 210, 230), { Material = Enum.Material.Neon, Transparency = 0.2 })
 	light(dawn, "SurfaceLight", { Face = Enum.NormalId.Back, Range = 18, Brightness = 1.2, Color = Color3.fromRGB(190, 205, 235), Angle = 90 })
 	-- Bed with pillow and a tangled blanket
@@ -1393,7 +1429,7 @@ local function buildHome(root)
 	hp("Uniform", Vector3.new(1.8, 2.4, 0.3), -7.6, 5, 2, Color3.fromRGB(236, 234, 226), { Material = Enum.Material.Fabric })
 	hp("UniformStripe", Vector3.new(1.82, 0.2, 0.32), -7.6, 4.6, 2, Color3.fromRGB(186, 30, 30), { Material = Enum.Material.Neon })
 	hp("Poster", Vector3.new(0.1, 3, 2.2), 7.75, 5.5, 3.5, Color3.fromRGB(60, 90, 120))
-	hp("Rug", Vector3.new(5, 0.05, 3.4), -1.5, 0.03, 1, Color3.fromRGB(120, 50, 44), { Material = Enum.Material.Fabric })
+	hp("Rug", Vector3.new(5, 0.1, 3.4), -1.5, 0.05, 1, Color3.fromRGB(120, 50, 44), { Material = Enum.Material.Fabric })
 	-- FLESH MASS: something breathes under the bed; exorcism with candles around the rug.
 	local under = sign(hp("UnderBedGlow", Vector3.new(3.8, 0.1, 6.6), 3, 0.08, 3, Color3.fromRGB(150, 20, 20), { Material = Enum.Material.Neon, Transparency = 0.55, CanCollide = false }), "heavy")
 	light(under, "PointLight", { Range = 9, Brightness = 0.8, Color = Color3.fromRGB(255, 40, 30), Enabled = false })
@@ -1413,14 +1449,15 @@ local function buildHome(root)
 
 	---------------------------------------------------------------- hallway (x 8..14, z -7..21)
 	hp("HallFloor", Vector3.new(6, 0.4, 28), 11, -0.2, 7, Color3.fromRGB(96, 72, 52), { Material = Enum.Material.WoodPlanks })
-	hp("HallRunner", Vector3.new(2.6, 0.05, 22), 11, 0.03, 8, Color3.fromRGB(70, 46, 40), { Material = Enum.Material.Fabric })
+	hp("HallRunner", Vector3.new(2.6, 0.1, 22), 11, 0.05, 8, Color3.fromRGB(70, 46, 40), { Material = Enum.Material.Fabric })
 	hp("HouseCeiling", Vector3.new(22, 0.4, 28), 19, 9.2, 7, Color3.fromRGB(190, 186, 176))
 	zWall("HallWallL", 8, 7, 21, {}, hallC)
 	zWall("HallWallR", 14, -7, 21, {
 		{ Z0 = -4, Z1 = -0.5, Y0 = door.Y0, Y1 = door.Y1 },
 		{ Z0 = 10, Z1 = 14, Y0 = door.Y0, Y1 = door.Y1 },
 	}, hallC)
-	xWall("HallEnd", -7, 8, 14, {}, hallC)
+	xWall("HallEnd", -7, 8, 14, { { X0 = 9.5, X1 = 12.5, Y0 = 4, Y1 = 7 } }, hallC)
+	window("hall", 11, 5.5, -7, "Z", 3, 3, 1)
 	xWall("HallFront", 21, 8, 14, {}, hallC)
 	local bulb = hp("HallBulb", Vector3.new(0.6, 0.6, 0.6), 11, 8.6, 6, Color3.fromRGB(255, 230, 180), { Material = Enum.Material.Neon, CanCollide = false, Shape = Enum.PartType.Ball })
 	light(bulb, "PointLight", { Range = 16, Brightness = 0.55, Color = Color3.fromRGB(255, 215, 160) })
@@ -1442,7 +1479,8 @@ local function buildHome(root)
 
 	---------------------------------------------------------------- bathroom (x 14..24, z -7..3)
 	hp("BathFloor", Vector3.new(10, 0.4, 10), 19, -0.2, -2, Color3.fromRGB(200, 205, 200), { Material = Enum.Material.Slate })
-	xWall("BathFront", -7, 14, 24, {})
+	xWall("BathFront", -7, 14, 24, { { X0 = 17, X1 = 21, Y0 = 5.5, Y1 = 7.5 } })
+	window("bath", 19, 6.5, -7, "Z", 4, 2, 1, true)
 	zWall("BathWallR", 24, -7, 3, {})
 	xWall("LivingSplit", 3, 14, 30, {})
 	hp("Bathtub", Vector3.new(6, 1.8, 3), 19, 0.9, -5.3, Color3.fromRGB(235, 235, 230))
@@ -1460,9 +1498,10 @@ local function buildHome(root)
 	---------------------------------------------------------------- living room + kitchen (x 14..30, z 3..21)
 	hp("LivingFloor", Vector3.new(16, 0.4, 18), 22, -0.2, 12, Color3.fromRGB(104, 78, 56), { Material = Enum.Material.WoodPlanks })
 	zWall("LivingWallR", 30, 3, 21, { { Z0 = 8, Z1 = 13, Y0 = 3, Y1 = 7 } })
-	xWall("LivingBack", 21, 14, 30, {})
-	hp("LivingWindow", Vector3.new(0.1, 4, 5), 30, 5, 10.5, Color3.fromRGB(30, 40, 60), { Material = Enum.Material.Glass, Transparency = 0.4 })
-	local frost = sign(hp("FrostWindow", Vector3.new(0.15, 4, 5), 29.75, 5, 10.5, Color3.fromRGB(210, 235, 255), { Material = Enum.Material.Ice, Transparency = 0.15, CanCollide = false }), "cold")
+	xWall("LivingBack", 21, 14, 30, { { X0 = 21, X1 = 27, Y0 = 4, Y1 = 7 } })
+	window("kitchen", 24, 5.5, 21, "Z", 6, 3, -1)
+	window("living", 30, 5, 10.5, "X", 5, 4, -1)
+	local frost = sign(hp("FrostWindow", Vector3.new(0.15, 3.8, 5), 29.6, 5.1, 10.5, Color3.fromRGB(210, 235, 255), { Material = Enum.Material.Ice, Transparency = 0.15, CanCollide = false }), "cold")
 	light(frost, "PointLight", { Range = 14, Brightness = 0.9, Color = Color3.fromRGB(150, 200, 255), Enabled = false })
 	hp("Sofa", Vector3.new(2.6, 2, 6), 22.5, 1, 15, Color3.fromRGB(70, 60, 80), { Material = Enum.Material.Fabric })
 	hp("SofaBack", Vector3.new(0.8, 3.2, 6), 21.4, 1.6, 15, Color3.fromRGB(70, 60, 80), { Material = Enum.Material.Fabric })
@@ -1478,7 +1517,7 @@ local function buildHome(root)
 	light(floorLamp, "PointLight", { Range = 14, Brightness = 0.45, Color = Color3.fromRGB(255, 205, 150) })
 	-- Kitchen corner: counter, fridge, table
 	hp("Counter", Vector3.new(8, 3, 1.8), 24, 1.5, 20, Color3.fromRGB(180, 175, 160))
-	hp("Fridge", Vector3.new(2.4, 7, 2.4), 29, 3.5, 19.5, Color3.fromRGB(220, 222, 220))
+	hp("Fridge", Vector3.new(2.4, 7, 2.4), 28.5, 3.5, 19.5, Color3.fromRGB(220, 222, 220))
 	hp("KitchenTable", Vector3.new(3, 0.3, 3), 19, 2.8, 8, Color3.fromRGB(120, 90, 60), { Material = Enum.Material.Wood })
 	hp("KitchenTableLeg", Vector3.new(0.4, 2.7, 0.4), 19, 1.35, 8, Color3.fromRGB(90, 70, 50), no)
 	-- SCUTTLER: something in the walls behind the vent; a trap in front of it.
