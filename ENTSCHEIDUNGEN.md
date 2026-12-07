@@ -10,7 +10,7 @@ Festgehaltene Entscheidungen, neueste unten. Was hier steht, gilt, bis es ausdr�
 | G2 | Keine fremden Places ändern; keine Toolbox-Modelle mit unbekannten Skripten. | gilt |
 | G3 | Nichts veröffentlichen. Veröffentlichen macht nur der Besitzer selbst (*File → Publish to Roblox*). | gilt |
 | G4 | Kein DataStore (keine dauerhafte Speicherung). | **gelockert 07.12.:** Leaderboard und gespeicherte Runs sind gewünscht (FR-4, später). Bis dahin gilt weiter nur der Speicher des laufenden Spiels. |
-| G5 | Keine Verfolgungs-KI. | gilt |
+| G5 | Keine Verfolgungs-KI. | **aufgehoben 07.12.:** Beim Nervenzusammenbruch jagt eine Anomalie von zuhause (V1). Einfach gehalten: geradeaus, ohne Pfadsuche. |
 | G6 | Kein freies Fahren, der Truck fährt per Autopilot. | gilt (bestätigt 07.12.), siehe FR-1 |
 | G7 | Kein Shop, kein Koop. | **aufgehoben** am 06.12. (siehe E1) |
 
@@ -19,7 +19,7 @@ Festgehaltene Entscheidungen, neueste unten. Was hier steht, gilt, bis es ausdr�
 | # | Datum | Entscheidung |
 |---|---|---|
 | E1 | 06.12. | Shop mit Scannern und Koop für 2 Spieler sind erlaubt. Geld gibt es nur pro laufendem Spiel. |
-| E2 | 06.12. | Angst-Leiste voll → man erstarrt. Im Koop kann der Partner helfen („Help up“). Hilft niemand, folgt ein Blackout: Der Tag endet, bisher Entschiedenes zählt, man wacht zuhause auf. |
+| E2 | 06.12. | ~~Angst-Leiste voll → man erstarrt, Blackout, man wacht zuhause auf.~~ **Ersetzt am 07.12. durch V1–V3** (Build 26). |
 | E3 | 06.12. | Taschenlampe auf **L**, mit Akku, der jeden Morgen wieder voll ist. Extras zu Fuß und der Sack mit Beinen (erstarrt im Lichtkegel). |
 | E4 | 06.12. | Roadmap-Reihenfolge: Phase C = größere Nachbarschaft, Phase D = selbst fahren als Option neben dem Autopiloten. Phase D braucht eine ausdrückliche Freigabe. |
 | E5 | 07.12. | **Nacht zuhause:** Die Crew wird wirklich nach Hause teleportiert. Jede Anomalie hat dort ein Gegenmittel, das Geld kostet. Was nicht bekämpft wird, löst einen kurzen Jumpscare aus. |
@@ -87,4 +87,18 @@ Details: [ZEITABLAUF.md](ZEITABLAUF.md). Uhr, Zeitraffer und Wochentage sind noc
 | Q9 | **Incident-Datenbank auf einem PC** im Depot (neben der Stempeluhr) und zuhause (Schreibtisch im Schlafzimmer), mit den Reitern INCIDENTS, SHIFTS, RUN und FILES (Build 25). |
 | Q10 | Heckschild: „DON'T COMPACT IF IT MOVES“, immer einzeilig. |
 | Q11 | Statistik nach dem Game Over, Leaderboard und gespeicherte Runs: gewünscht, kommen nach dem PC (FR-4, FR-9). |
+
+## Zusammenbruch, Einsteigen, Game over (07.12.2026, Build 26)
+
+| # | Entscheidung |
+|---|---|
+| V1 | **Nervenzusammenbruch** (Angst 100 an einem Stopp): Wurde zuhause in der Nacht davor eine Bedrohung nicht abgewehrt, jagt einen ihre wahre Gestalt. Sie erscheint 40 Studs hinter einem und ist etwas langsamer als Gehen (13,5 statt 16). Sicher ist man in der Cab oder 20 s unter einer Straßenlaterne (sie wartet am Rand des Lichts). Gab es keine solche Bedrohung, folgt nur ein Blackout von 3 s, danach Angst 60. |
+| V2 | **Erwischt:** Jumpscare. Im Koop bleibt man an der Stelle liegen und kann wiederbelebt werden (30 s). Liegt niemand mehr auf den Beinen, ist der Tag vorbei: Man wacht in der verschlossenen Deponie neben dem Truck auf und stempelt dort aus. Restliche Stopps gelten als verpasst. |
+| V3 | **Einsteigen im Koop:** Jeder steigt selbst ein, niemand wird sofort hineinteleportiert. Der Erste startet einen Countdown von 10 s, danach werden die anderen eingeladen (wer gerade einen Sack trägt, wird abgewartet). Solo fährt der Truck sofort. |
+| V4 | **Letzte Fahrt heim:** dieselbe Regel. Bedingung für das Weitergehen ist, dass der Truck in der Deponie steht, nicht wo die Spieler sind. Das trägt auch einen späteren Ausfall des Trucks (zu Fuß hin oder Abschlepper). |
+| V5 | **Game over = drei Verwarnungen.** Eine Verwarnung gibt es fürs Erwischtwerden (Tag verloren), für eine Reparatur, die man nicht bezahlen kann (die Firma zahlt), und für zwei oder mehr verdichtete Anomalien an einem Tag. Bei der dritten: „TERMINATED“ mit Run-Bericht, nur noch „New run“. Alle Tage überstanden = Vertrag erfüllt. |
+| V6 | **Kamera:** In der Cab sehen alle den Truck von hinten (auch aus der Ego-Perspektive); beim Aussteigen geht es zurück in die Ego-Perspektive. |
+| V7 | **Truck:** hellere Scheinwerfer mit Abblendlicht, Dachbalken, Rundumleuchte und Akzente gelb statt rot. Rücklichter bleiben rot. |
+| V8 | **Scanner:** 3 Ladungen pro Nacht. Liegende Säcke sind scanbar, wenn man davor steht; mit Scanner in der Hand bekommt der Sack vor einem einen Umriss in der Scannerfarbe. |
+| V9 | **Musik:** zwei Tonflächen von ProSoundEffects: ein hohler Hintergrundton (9114228148) und ein sich aufbauender Ton während einer Verfolgung (9114226992). |
 

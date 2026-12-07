@@ -140,7 +140,8 @@ maxText(stopLabel, 20)
 local walletLabel = text(gui, "Wallet", {
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -16, 0, 96),
-	Size = UDim2.new(0, 230, 0, 24),
+	Size = UDim2.new(0, 330, 0, 24),
+	RichText = true,
 	Font = Enum.Font.GothamBold,
 	TextXAlignment = Enum.TextXAlignment.Right,
 	TextColor3 = Color3.fromRGB(150, 220, 150),
@@ -239,6 +240,30 @@ local frozenText = text(gui, "Frozen", {
 	ZIndex = 45,
 })
 maxText(frozenText, 34)
+
+-- "TRUCK LEAVES IN 7": the countdown after a crew member got in.
+local leavingText = text(gui, "Leaving", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 96),
+	Size = UDim2.new(0.6, 0, 0, 34),
+	Font = Enum.Font.GothamBlack,
+	TextColor3 = Color3.fromRGB(255, 200, 60),
+	Visible = false,
+	ZIndex = 44,
+})
+maxText(leavingText, 28)
+
+-- Something hunts you: a pulsing red edge and a big word.
+local chaseText = text(gui, "Chase", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.3),
+	Size = UDim2.fromScale(0.7, 0.07),
+	Font = Enum.Font.GothamBlack,
+	TextColor3 = Color3.fromRGB(255, 70, 60),
+	Visible = false,
+	ZIndex = 45,
+})
+maxText(chaseText, 30)
 
 local function blink(hold: number?)
 	TweenService:Create(fade, TweenInfo.new(0.18), { BackgroundTransparency = 0 }):Play()
@@ -602,7 +627,10 @@ end
 
 local function objectiveFor(s): string?
 	if s.Phase == "Depot" and (s.Shaken or 1) > 1 and (s.RepairDue or 0) <= 0 and not s.ShopOpen then
-		return string.format("You slept badly: your nerves fray faster today (x%.2g). Board the truck at the cab door.", s.Shaken)
+		return string.format("You slept badly (nerves x%.2g). What you didn't stop at home is out there tonight: if your nerves break, it comes for you. Run to the cab or a street lamp. Board at the cab door.", s.Shaken)
+	end
+	if s.Phase == "Return" and s.EndedEarly then
+		return "You wake up in the locked depot, next to the truck. Nobody knows how you got here. Clock out at the time clock."
 	end
 	if s.Phase == "Depot" then
 		if (s.RepairDue or 0) > 0 then
@@ -654,7 +682,57 @@ local VERDICTS = {
 }
 
 local reportToken = 0
+-- Third warning: the company ends the contract. The run in numbers, the warnings, and
+-- only "New run" left.
+local function fillGameOver(s)
+	local g = s.GameOver
+	local run = g.Run or { Days = 0, Secured = 0, Anomalies = 0, Pay = 0 }
+	reportTitle.Text = "TERMINATED"
+	reportSub.Text = "Bag Busters regrets to inform you that your contract has ended."
+	for _, c in rowsFrame:GetChildren() do
+		if c:IsA("TextLabel") then
+			c:Destroy()
+		end
+	end
+	local list = s.Strikes or {}
+	rowsFrame.Size = UDim2.new(1, 0, 0, #list * 28)
+	reportToken += 1
+	for i, st in list do
+		local t = text(rowsFrame, "Row" .. i, {
+			LayoutOrder = i,
+			Size = UDim2.new(1, 0, 0, 24),
+			RichText = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Text = string.format('<font color="#ff7a5a"><b>WARNING %d</b></font> · Day %d — %s', i, st.Day or 0, st.Reason or "?"),
+		})
+		maxText(t, 15)
+	end
+	summary.Text = string.format(
+		"Days worked: %d     Anomalies secured: %d / %d     Earned: $%d",
+		run.Days,
+		run.Secured,
+		run.Anomalies,
+		run.Pay
+	)
+	payText.Text = "Final wallet: " .. money(s.Wallet)
+	noteText.Visible = true
+	noteText.Text = "The incident database keeps every pickup of this run until you start a new one."
+	continueButton.Visible = false
+	replayButton.Visible = false
+	newGameButton.Visible = true
+	newGameButton.Text = "New run from Day 1"
+	for _, b in { continueButton, replayButton, newGameButton } do
+		b.Active = true
+		b.AutoButtonColor = true
+	end
+end
+
 local function fillReport(s)
+	if s.GameOver then
+		fillGameOver(s)
+		return
+	end
+	replayButton.Visible = true
 	local r = s.Settlement
 	reportTitle.Text = string.format("DAY %d COMPLETE", r.Day)
 	reportSub.Text = "Shift report — " .. r.Street
@@ -715,7 +793,10 @@ local function fillReport(s)
 		noteText.Text = string.format("%d compacted anomal%s broke out overnight%s. ", r.Escaped, if r.Escaped == 1 then "y" else "ies", if (r.RepairTomorrow or 0) > 0 then string.format(" — the compactor repair tomorrow costs %s", money(r.RepairTomorrow)) else "") .. noteText.Text
 	end
 	if r.EndedEarly then
-		noteText.Text = string.format("You blacked out — %d stop%s never collected. Everything before that counts. ", r.Missed or 0, if r.Missed == 1 then " was" else "s were") .. noteText.Text
+		noteText.Text = string.format("It caught you — %d stop%s never collected (warning). Everything before that counts. ", r.Missed or 0, if r.Missed == 1 then " was" else "s were") .. noteText.Text
+	end
+	if r.Strike then
+		noteText.Text = r.Strike .. " " .. noteText.Text
 	end
 	if (r.ExtrasCollected or 0) > 0 then
 		summary.Text ..= string.format("\nExtra pickups collected on foot: %d", r.ExtrasCollected)
@@ -759,7 +840,7 @@ local function closeShop()
 end
 
 local function renderShop(s)
-	shopInfo.Text = string.format("Wallet: %s     One charge per scanner per night. Each reads only one kind of anomaly.", money(s.Wallet))
+	shopInfo.Text = string.format("Wallet: %s     %d charges per scanner per night. Each reads only one kind of anomaly.", money(s.Wallet), ScannerCatalog.ChargesPerDay)
 	for id, c in cards do
 		local item = ScannerCatalog.Items[id]
 		local own = s.Owned and s.Owned[id]
@@ -807,7 +888,10 @@ local function render(s)
 	end
 	stopLabel.Visible = s.Phase ~= "Intro" and s.Phase ~= "Complete"
 	walletLabel.Visible = s.Phase ~= "Intro" and s.Phase ~= "Complete"
-	walletLabel.Text = "WALLET " .. money(s.Wallet)
+	-- Warnings: ● given, ○ left before the company terminates the contract.
+	local given = #(s.Strikes or {})
+	local pips = string.rep("●", given) .. string.rep("○", math.max(0, (s.StrikesMax or 3) - given))
+	walletLabel.Text = string.format('WALLET %s   <font color="%s">WARNINGS %s</font>', money(s.Wallet), if given > 0 then "#ff7a5a" else "#a8a8a8", pips)
 	walletLabel.TextColor3 = if (s.Wallet or 0) < 0 then Color3.fromRGB(230, 90, 70) else Color3.fromRGB(150, 220, 150)
 	-- Tutorial tip on arrival, once per stop and run; hidden once the pickup is decided.
 	local tipKey = s.Coach and (tostring(s.RunId) .. ":" .. tostring(s.StopIndex)) or nil
@@ -850,7 +934,7 @@ local function render(s)
 			for _, id in s.CrewIds or {} do
 				local p = Players:GetPlayerByUserId(id)
 				if p and p ~= player and p:GetAttribute("GM_Down") then
-					return "  — " .. p.DisplayName .. " FROZE!"
+					return "  — " .. p.DisplayName .. " IS DOWN!"
 				end
 			end
 			return ""
@@ -915,7 +999,7 @@ local function render(s)
 	else
 		homeRowsKey = ""
 	end
-	local complete = s.Phase == "Complete" and s.Settlement ~= nil
+	local complete = s.Phase == "Complete" and (s.Settlement ~= nil or s.GameOver ~= nil)
 	if complete then
 		fillReport(s)
 	end
@@ -925,7 +1009,7 @@ local function render(s)
 		task.defer(fitPanel, report, reportScale)
 	end
 	if complete and UserInputService.GamepadEnabled then
-		GuiService.SelectedObject = if s.HasNextDay then continueButton else replayButton
+		GuiService.SelectedObject = if s.GameOver then newGameButton elseif s.HasNextDay then continueButton else replayButton
 	elseif not complete and GuiService.SelectedObject and GuiService.SelectedObject:IsDescendantOf(report) then
 		GuiService.SelectedObject = nil
 	end
@@ -1006,10 +1090,13 @@ local function runScan(data)
 		playAt(data.Part, Sounds.ScanNegative, 0.7)
 		subtitle(string.format("[%s%s — nothing it can read]", item.Name, who), 3)
 	end
-	showReadout(data.Scanner, readoutValue.Text .. "   ·   battery empty", readoutValue.TextColor3, true)
+	local left = data.Left or 0
+	showReadout(data.Scanner, readoutValue.Text .. (if left > 0 then string.format("   ·   %d left", left) else "   ·   battery empty"), readoutValue.TextColor3, true)
 end
 
--- Equipped scanners report activation to the server (which spends the charge).
+-- Equipped scanners report activation to the server (which spends the charge), with the
+-- bag outlined in front of the player (see the scan outline further down).
+local scanAim: Model? = nil
 local hooked = setmetatable({}, { __mode = "k" })
 local function hookTool(t: Instance)
 	if not t:IsA("Tool") or hooked[t] or not t:GetAttribute("ScannerId") then
@@ -1017,7 +1104,7 @@ local function hookTool(t: Instance)
 	end
 	hooked[t] = true
 	t.Activated:Connect(function()
-		RequestEvent:FireServer("Scan", t:GetAttribute("ScannerId"))
+		RequestEvent:FireServer("Scan", { Id = t:GetAttribute("ScannerId"), Bag = scanAim })
 	end)
 end
 local function watchContainer(c: Instance?)
@@ -1149,6 +1236,86 @@ local function homeScare(data)
 		TweenService:Create(fade, TweenInfo.new(0.1), { BackgroundTransparency = 0 }):Play()
 		task.wait(0.45)
 	end
+end
+
+-- Caught on the route: the thing lunges into the camera, red flash, its name. If a
+-- partner can still revive you, the screen comes back and you lie where it got you.
+local function caughtScare(data)
+	cinematic = true
+	local cam = workspace.CurrentCamera
+	cam.CameraType = Enum.CameraType.Scriptable
+	local model = data.Model
+	local focus, size
+	if model and model.Parent and model:IsA("Model") then
+		local cf, sz = model:GetBoundingBox()
+		focus, size = cf.Position, sz
+	else
+		focus, size = cam.CFrame.Position + cam.CFrame.LookVector * 5, Vector3.new(3, 3, 3)
+	end
+	local back = (cam.CFrame.Position - focus) * Vector3.new(1, 0, 1)
+	back = if back.Magnitude > 0.01 then back.Unit else Vector3.zAxis
+	local near = math.max(size.Magnitude * 0.55, 1.8)
+	cam.CFrame = CFrame.lookAt(focus + back * near * 3 + Vector3.new(0, 0.3, 0), focus)
+	play2D(Sounds.Corrupt, 1)
+	play2D(Sounds.Static, 0.9)
+	local lunge = CFrame.lookAt(focus + back * near, focus)
+	TweenService:Create(cam, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = lunge }):Play()
+	task.wait(0.2)
+	scareFlash.BackgroundTransparency = 0.2
+	TweenService:Create(scareFlash, TweenInfo.new(0.7), { BackgroundTransparency = 1 }):Play()
+	title.Text = data.Name or "?"
+	fadeText(title, 0, 0.05)
+	local t0 = os.clock()
+	while os.clock() - t0 < 0.6 do
+		cam.CFrame = lunge * CFrame.new((math.random() - 0.5) * 0.5, (math.random() - 0.5) * 0.5, 0) * CFrame.Angles(0, 0, (math.random() - 0.5) * 0.1)
+		task.wait(0.03)
+	end
+	fadeText(title, 1, 0.2)
+	TweenService:Create(fade, TweenInfo.new(0.12), { BackgroundTransparency = 0 }):Play()
+	task.wait(0.6)
+	cam.CameraType = Enum.CameraType.Custom
+	cinematic = false
+	-- Back on the ground; the day-over blackout (if nobody is left) takes the screen again.
+	TweenService:Create(fade, TweenInfo.new(0.9), { BackgroundTransparency = 1 }):Play()
+end
+
+-- Nobody left standing: black, then (unless terminated) awake in the depot.
+local function dayOverBlackout(data)
+	TweenService:Create(fade, TweenInfo.new(0.5), { BackgroundTransparency = 0 }):Play()
+	title.Text = "EVERYTHING GOES BLACK"
+	fadeText(title, 0, 0.5)
+	play2D(Sounds.Corrupt, 0.8)
+	task.wait(1.6)
+	fadeText(title, 1, 0.4)
+	if not data.Wake then
+		task.wait(1)
+		TweenService:Create(fade, TweenInfo.new(0.8), { BackgroundTransparency = 1 }):Play()
+	end
+end
+
+local function wakeDepot()
+	fade.BackgroundTransparency = 0
+	title.Text = "YOU WAKE UP IN THE DEPOT"
+	fadeText(title, 0, 0.6)
+	play2D(Sounds.Lock, 0.7)
+	TweenService:Create(fade, TweenInfo.new(1.6), { BackgroundTransparency = 1 }):Play()
+	subtitle("[The gate is locked. The truck is back in the yard. You don't remember the way here.]", 5)
+	task.wait(2.6)
+	fadeText(title, 1, 0.5)
+end
+
+-- Fear full without anything hunting you: the world goes away for a few seconds.
+local function breakdownBlackout(data)
+	local secs = data.Seconds or 3
+	TweenService:Create(fade, TweenInfo.new(0.25), { BackgroundTransparency = 0 }):Play()
+	play2D(Sounds.Corrupt, 0.5)
+	shake(0.5, 0.4)
+	title.Text = "BREATHE"
+	fadeText(title, 0, 0.4)
+	task.wait(secs - 0.6)
+	fadeText(title, 1, 0.3)
+	TweenService:Create(fade, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()
+	subtitle("[You come to, on your feet. Your hands are still shaking.]", 3)
 end
 
 -- Morning in bed, then the report.
@@ -1372,15 +1539,53 @@ FxEvent.OnClientEvent:Connect(function(data)
 		subtitle("[Your torch flickers out — the battery is dead]", 3)
 	elseif kind == "Down" then
 		if data.Who == player.UserId then
-			subtitle("[You freeze. You can't make your legs move.]", 4)
+			task.delay(1.6, function()
+				subtitle("[You're down. You can't get up on your own.]", 4)
+			end)
 		else
-			subtitle(string.format("[%s froze up — get to them and help them up]", data.Name or "Your partner"), 4)
+			subtitle(string.format("[%s is down — get to them and revive them]", data.Name or "Your partner"), 4)
 		end
-		play2D(Sounds.Corrupt, 0.4)
 	elseif kind == "Revived" then
 		subtitle(string.format("[%s helps %s back on their feet]", data.By or "Someone", if data.Who == player.UserId then "you" else (data.Name or "them")), 3)
 	elseif kind == "Blackout" then
-		play2D(Sounds.Corrupt, 0.8)
+		task.spawn(dayOverBlackout, data)
+	elseif kind == "WakeDepot" then
+		task.spawn(wakeDepot)
+	elseif kind == "Breakdown" then
+		task.spawn(breakdownBlackout, data)
+	elseif kind == "PartnerBlackout" then
+		subtitle(string.format("[%s stares into nothing for a moment]", data.Who or "Your partner"), 3)
+	elseif kind == "ChaseStart" then
+		play2D(Sounds.Corrupt, 0.9)
+		shake(0.4, 0.4)
+		subtitle(string.format("[Your nerves give out. Behind you: the %s. It followed you home — and now it's here. RUN: the cab, or a street lamp.]", string.lower(data.Name or "thing")), 5)
+	elseif kind == "ChaseEnd" then
+		subtitle(if data.Why == "cab" then "[You slam the cab door. Whatever it was, it's gone.]" elseif data.Why == "light" then "[It won't come into the light. After a while, it's just gone.]" else "[It stops. It turns. It's gone — for now.]", 4)
+	elseif kind == "PartnerChased" then
+		play2D(Sounds.Corrupt, 0.4)
+		subtitle(string.format("[Something is after %s — the %s]", data.Who or "your partner", string.lower(data.Name or "thing")), 4)
+	elseif kind == "Caught" then
+		task.spawn(caughtScare, data)
+	elseif kind == "PartnerCaught" then
+		play2D(Sounds.Corrupt, 0.7)
+		subtitle(string.format("[The %s got %s. Get to them and revive them!]", string.lower(data.Name or "thing"), data.Who or "your partner"), 4.5)
+	elseif kind == "Leaving" then
+		if data.ById ~= player.UserId then
+			subtitle(string.format("[%s got in — the truck leaves in %d seconds]", data.By or "Your partner", data.Seconds or 10), 3.4)
+		end
+	elseif kind == "LeavingCancelled" then
+		subtitle("[The truck waits — someone is down]", 3)
+	elseif kind == "Strike" then
+		play2D(Sounds.Clock, 0.9)
+		title.Text = string.format("WARNING %d / %d", data.Count or 1, data.Max or 3)
+		fadeText(title, 0, 0.3)
+		task.delay(2.6, function()
+			fadeText(title, 1, 0.5)
+		end)
+		subtitle(string.format("[Bag Busters: %s.%s]", data.Reason or "?", if data.Over then " That was the last one." else ""), 4.5)
+	elseif kind == "Terminated" then
+		play2D(Sounds.Static, 0.8)
+		subtitle('[The phone rings. A tired voice: "Don\'t come in tomorrow. Leave the keys in the truck."]', 6)
 	elseif kind == "Tore" then
 		subtitle(if data.Carrier == player.UserId then "[The soggy bag tears as you jump — you drop it]" else "[The soggy bag tears and drops]", 3)
 	elseif kind == "Scuttle" then
@@ -1388,7 +1593,11 @@ FxEvent.OnClientEvent:Connect(function(data)
 		subtitle("[Something skitters away on little legs]", 2.4)
 	elseif kind == "Repaired" then
 		playAt(data.Part, Sounds.Compact, 0.6)
-		subtitle(string.format("[%s patches the compactor — %s. Wallet: %s]", data.By or "You", money(-(data.Cost or 0)), money(data.Wallet)), 3.4)
+		if data.Covered then
+			subtitle(string.format("[%s patches the compactor — the company pays, and writes it down]", data.By or "You"), 3.4)
+		else
+			subtitle(string.format("[%s patches the compactor — %s. Wallet: %s]", data.By or "You", money(-(data.Cost or 0)), money(data.Wallet)), 3.4)
+		end
 	elseif kind == "AirBrake" then
 		playAt(data.Part, Sounds.AirBrake, 0.55)
 		subtitle("[Air brakes hiss]", 1.8)
@@ -1769,10 +1978,9 @@ RunService.Stepped:Connect(function()
 	end
 end)
 
--- Cab view. Whoever plays in first person stays in it and looks out through the
--- windshield. Whoever plays in third person gets our own chase camera behind the truck:
--- the default camera would pop into the head, because the (anchored) cab roof and walls
--- block its view. Right mouse / touch drag / right stick orbits, the wheel zooms, and
+-- Cab view: everyone gets our own chase camera behind the truck (first-person players
+-- too; they are back in first person once they get out). The default camera would pop
+-- into the head, because the (anchored) cab roof and walls block its view. Right mouse / touch drag / right stick orbits, the wheel zooms, and
 -- after a moment without input the view swings back behind the truck.
 -- The roof beacon flashes while the engine runs.
 local origMaxZoom, origMinZoom = player.CameraMaxZoomDistance, player.CameraMinZoomDistance
@@ -1874,21 +2082,6 @@ RunService:BindToRenderStep("GM_CabChase", Enum.RenderPriority.Camera.Value + 1,
 	cam.Focus = CFrame.new(focus)
 end)
 
--- First person: look along the seat (the truck's nose) for a few frames, so the
--- seating itself does not leave the view pointing sideways.
-local function faceForward(seat: BasePart)
-	task.spawn(function()
-		for _ = 1, 6 do
-			RunService.RenderStepped:Wait()
-			local cam = workspace.CurrentCamera
-			local head = player.Character and player.Character:FindFirstChild("Head") :: BasePart?
-			if not cam or not head or not seat.Parent then
-				return
-			end
-			cam.CFrame = CFrame.lookAt(head.Position, head.Position + seat.CFrame.LookVector)
-		end
-	end)
-end
 local lightBar: { BasePart } = {}
 local lightBarOf: Instance? = nil
 local lightBarAt = 0
@@ -1917,19 +2110,23 @@ RunService.Heartbeat:Connect(function()
 			blink(0.1)
 			-- Was the player in first person just before getting in? (Measured while still on
 			-- foot: once seated, the cab roof may already have pushed the camera into the head.)
+			-- Everyone sees the truck from behind while riding, first person included;
+			-- first person comes back when getting out.
 			cabFirstPerson = wasFirstPerson
-			if cabFirstPerson then
-				player.CameraMaxZoomDistance = 0.5
-				faceForward(seat :: BasePart)
-			else
-				chaseStart(seat :: BasePart)
-			end
+			chaseStart(seat :: BasePart)
 		else
 			local wasChase = chase.On
 			chaseStop()
 			player.CameraMaxZoomDistance = origMaxZoom
 			player.CameraMinZoomDistance = origMinZoom
-			if wasChase then
+			if cabFirstPerson then
+				player.CameraMaxZoomDistance = 0.5
+				task.delay(0.3, function()
+					if not inCab then
+						player.CameraMaxZoomDistance = origMaxZoom
+					end
+				end)
+			elseif wasChase then
 				-- The default camera may have collapsed under the cab roof meanwhile: push it back
 				-- out to the on-foot distance for a moment, then free the zoom again.
 				player.CameraMinZoomDistance = math.clamp(footZoom, origMinZoom, origMaxZoom)
@@ -2087,7 +2284,143 @@ RunService.RenderStepped:Connect(function()
 				helpers += 1
 			end
 		end
-		frozenText.Text = if helpers > 0 then "YOU FREEZE — your partner can help you up" else "YOU FREEZE"
+		frozenText.Text = if helpers > 0 then "YOU'RE DOWN — your partner can revive you" else "YOU'RE DOWN"
+	end
+end)
+
+---------------------------------------------------------------- chase, countdown, lying, music
+-- Background music: a low tonal bed at night outside (quieter in the cab and the depot),
+-- and a building tension layer while something hunts you or your partner.
+local music = make("Sound", SoundService, { Name = "GMMusic", SoundId = Sounds.Music or "", Looped = true, Volume = 0, SoundGroup = groups.GM_Music })
+local chaseMusic = make("Sound", SoundService, { Name = "GMChaseMusic", SoundId = Sounds.ChaseMusic or "", Looped = true, Volume = 0, SoundGroup = groups.GM_Music })
+if Sounds.Music and Sounds.Music ~= "" then
+	music:Play()
+end
+local MUSIC_LEVEL = { Depot = 0.25, Driving = 0.35, AtStop = 0.6, Return = 0.35, Night = 0.4, Home = 0.45 }
+local lyingDone = false
+local lastBeat = 0
+RunService.Heartbeat:Connect(function(dt)
+	local s = current
+	local hunted = player:GetAttribute("GM_Chased") == true
+	local partnerHunted = false
+	for _, p in Players:GetPlayers() do
+		if p ~= player and p:GetAttribute("GM_Chased") then
+			partnerHunted = true
+		end
+	end
+	-- Music levels (smoothed)
+	local want = if s then (MUSIC_LEVEL[s.Phase] or 0) else 0
+	if hunted or partnerHunted then
+		want *= 0.3
+	end
+	local k = math.min(1, dt * 0.8)
+	music.Volume += (want - music.Volume) * k
+	local wantChase = if hunted then 0.9 elseif partnerHunted then 0.45 else 0
+	if wantChase > 0 and not chaseMusic.IsPlaying and Sounds.ChaseMusic ~= "" then
+		chaseMusic.TimePosition = 0
+		chaseMusic:Play()
+	end
+	chaseMusic.Volume += (wantChase - chaseMusic.Volume) * math.min(1, dt * (if wantChase > 0 then 2 else 0.7))
+	if wantChase == 0 and chaseMusic.IsPlaying and chaseMusic.Volume < 0.02 then
+		chaseMusic:Stop()
+	end
+	-- Hunted: a pulsing word, and the red edge breathes.
+	chaseText.Visible = hunted
+	if hunted then
+		local t = os.clock()
+		chaseText.Text = "RUN — THE CAB OR A STREET LAMP"
+		chaseText.TextTransparency = 0.15 + 0.35 * (0.5 + 0.5 * math.sin(t * 6))
+		if t - lastBeat > 1.2 then
+			lastBeat = t
+			scareFlash.BackgroundTransparency = 0.82
+			TweenService:Create(scareFlash, TweenInfo.new(0.9), { BackgroundTransparency = 1 }):Play()
+		end
+	end
+	-- Truck countdown
+	local seated = false
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if hum and hum.SeatPart and (hum.SeatPart.Name == "DriverSeat" or hum.SeatPart.Name == "PassengerSeat") then
+		seated = true
+	end
+	if s and s.Leaving then
+		local left = math.max(0, math.ceil(s.Leaving - workspace:GetServerTimeNow()))
+		leavingText.Visible = true
+		leavingText.Text = if seated
+			then (if left > 0 then string.format("WAITING FOR YOUR PARTNER · %d", left) else "WAITING FOR YOUR PARTNER")
+			else (if left > 0 then string.format("TRUCK LEAVES IN %d", left) else "TRUCK IS LEAVING")
+	else
+		leavingText.Visible = false
+	end
+	-- Lying where it got you (own character only; the others see it through replication).
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local lying = char ~= nil and char:GetAttribute("GM_Lying") == true
+	if char and root and hum then
+		if lying and not lyingDone then
+			lyingDone = true
+			hum.PlatformStand = true
+			char:PivotTo(CFrame.new(root.Position - Vector3.new(0, hum.HipHeight + root.Size.Y / 2 - 0.6, 0)) * root.CFrame.Rotation * CFrame.Angles(-math.pi / 2, 0, 0))
+		elseif not lying and lyingDone then
+			lyingDone = false
+			hum.PlatformStand = false
+			local look = root.CFrame.UpVector * Vector3.new(1, 0, 1)
+			look = if look.Magnitude > 0.01 then look.Unit else Vector3.zAxis
+			local pos = root.Position + Vector3.new(0, hum.HipHeight + root.Size.Y / 2, 0)
+			char:PivotTo(CFrame.lookAt(pos, pos + look))
+		end
+	end
+end)
+
+---------------------------------------------------------------- scan outline
+-- With a scanner in hand at a stop, the undecided bag in front of you (within reach)
+-- gets an outline in the scanner's colour: that is the one a click scans.
+local SCAN_REACH = 11
+local scanHighlight = make("Highlight", nil, {
+	Name = "GM_ScanOutline",
+	FillTransparency = 0.82,
+	OutlineTransparency = 0,
+	DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+	Enabled = false,
+})
+scanHighlight.Parent = workspace.CurrentCamera -- local only
+task.spawn(function()
+	while true do
+		task.wait(0.1)
+		local char = player.Character
+		local tool = char and char:FindFirstChildOfClass("Tool")
+		local id = tool and tool:GetAttribute("ScannerId")
+		local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local best: Model? = nil
+		if id and root and current and current.Phase == "AtStop" then
+			local cam = workspace.CurrentCamera
+			local look = cam.CFrame.LookVector * Vector3.new(1, 0, 1)
+			look = if look.Magnitude > 0.01 then look.Unit else Vector3.zAxis
+			local bestScore = math.huge
+			for _, m in CollectionService:GetTagged("GM_Scannable") do
+				if m:IsA("Model") and m:IsDescendantOf(workspace) and not m:GetAttribute("Carried") then
+					local pos = m:GetPivot().Position
+					local to = (pos - root.Position) * Vector3.new(1, 0, 1)
+					local dist = to.Magnitude
+					if dist < SCAN_REACH then
+						local facing = if dist > 0.5 then to.Unit:Dot(look) else 1
+						if facing > 0.35 then
+							local score = dist * (2 - facing)
+							if score < bestScore then
+								bestScore, best = score, m
+							end
+						end
+					end
+				end
+			end
+			local item = ScannerCatalog.Items[id]
+			if item then
+				scanHighlight.OutlineColor = item.Screen
+				scanHighlight.FillColor = item.Screen
+			end
+		end
+		scanAim = best
+		scanHighlight.Adornee = best
+		scanHighlight.Enabled = best ~= nil
 	end
 end)
 

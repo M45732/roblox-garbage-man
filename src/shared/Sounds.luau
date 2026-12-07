@@ -28,10 +28,13 @@ local Sounds = {
 	Click = "rbxassetid://9119730203", -- switch click (flashlight)
 	BagRustle = "rbxassetid://9120258581", -- trash movement, rummaging (carrying a bag)
 	BagClatter = "rbxassetid://9117855070", -- soft metallic clinking, like cans in a bag
+	-- Music (ProSoundEffects tonal beds, looped)
+	Music = "rbxassetid://9114228148", -- eerie metallic swirling tone, hollow: the night outside
+	ChaseMusic = "rbxassetid://9114226992", -- eerie metallic tone that builds: something follows you
 }
 
 -- Mixer: SoundGroup name -> volume. The client ducks Ambience while the engine runs.
-Sounds.Groups = { GM_Ambience = 0.7, GM_Effects = 1, GM_Truck = 0.8, GM_Houses = 0.9 }
+Sounds.Groups = { GM_Ambience = 0.7, GM_Effects = 1, GM_Truck = 0.8, GM_Houses = 0.9, GM_Music = 0.6 }
 
 -- Long clips are cut to a short window: [id] = { Start = seconds, Length = seconds }.
 Sounds.Trim = {

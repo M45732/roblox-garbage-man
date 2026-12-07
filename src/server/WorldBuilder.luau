@@ -11,7 +11,7 @@ local P = Layout.P
 
 local WorldBuilder = {}
 local WORLD_NAME = "GarbageManWorld"
-local BUILD_VERSION = 25
+local BUILD_VERSION = 26
 
 local C = {
 	Asphalt = Color3.fromRGB(34, 34, 37),
@@ -24,7 +24,8 @@ local C = {
 	Dark = Color3.fromRGB(18, 18, 20),
 	Lamp = Color3.fromRGB(255, 196, 130),
 	Truck = Color3.fromRGB(236, 234, 226), -- white cab
-	TruckRed = Color3.fromRGB(186, 30, 30), -- lower cab panels, stripes
+	TruckRed = Color3.fromRGB(186, 30, 30), -- depot gate
+	TruckAccent = Color3.fromRGB(240, 186, 24), -- truck: lower cab panels, stripes, lettering
 	TruckBox = Color3.fromRGB(232, 232, 226), -- white box
 	Hazard = Color3.fromRGB(220, 178, 40),
 }
@@ -1177,7 +1178,7 @@ local function buildStreet(root, day)
 end
 
 ---------------------------------------------------------------- truck
--- Side livery of the truck box: two red stripes, the company logo and the lettering.
+-- Side livery of the truck box: two yellow stripes, the company logo and the lettering.
 -- Drawn as one SurfaceGui per side.
 local function livery(box: BasePart, face: Enum.NormalId, frontIsLeft: boolean)
 	local gui = Instance.new("SurfaceGui")
@@ -1200,8 +1201,8 @@ local function livery(box: BasePart, face: Enum.NormalId, frontIsLeft: boolean)
 		return f
 	end
 	-- Stripes along the whole side
-	frame(gui, { Position = UDim2.fromScale(0, 0.72), Size = UDim2.fromScale(1, 0.09), BackgroundColor3 = C.TruckRed })
-	frame(gui, { Position = UDim2.fromScale(0, 0.84), Size = UDim2.fromScale(1, 0.03), BackgroundColor3 = C.TruckRed })
+	frame(gui, { Position = UDim2.fromScale(0, 0.72), Size = UDim2.fromScale(1, 0.09), BackgroundColor3 = C.TruckAccent })
+	frame(gui, { Position = UDim2.fromScale(0, 0.84), Size = UDim2.fromScale(1, 0.03), BackgroundColor3 = C.TruckAccent })
 	-- Company logo near the front end
 	busterLogo(gui, UDim2.new(x(0.015, 0.3), UDim.new(0.02, 0)), UDim2.fromScale(0.3, 0.68))
 	-- Lettering
@@ -1219,7 +1220,7 @@ local function livery(box: BasePart, face: Enum.NormalId, frontIsLeft: boolean)
 		t.Parent = gui
 		return t
 	end
-	line(COMPANY[1], 0.08, 0.24, Enum.Font.GothamBlack, C.TruckRed)
+	line(COMPANY[1], 0.08, 0.24, Enum.Font.GothamBlack, C.TruckAccent).TextStrokeTransparency = 0
 	line(COMPANY[2], 0.31, 0.2, Enum.Font.GothamBlack, Color3.fromRGB(30, 30, 32)).TextStrokeTransparency = 1
 	line(TAGLINE, 0.53, 0.09, Enum.Font.GothamBold, Color3.fromRGB(60, 60, 64)).TextStrokeTransparency = 1
 	gui.Parent = box
@@ -1247,7 +1248,7 @@ local function buildTruck(root)
 	part(m, "CabFront", Vector3.new(7.6, 2.6, 0.3), L(0, 3.6, -10.85), C.Truck, cabNo)
 	part(m, "CabBack", Vector3.new(7.6, 5.5, 0.3), L(0, 5.45, -5.65), C.Truck, cabNo)
 	for _, x in { -3.65, 3.65 } do
-		part(m, "CabSide", Vector3.new(0.3, 2.6, 4.9), L(x, 3.6, -8.25), C.TruckRed, cabNo)
+		part(m, "CabSide", Vector3.new(0.3, 2.6, 4.9), L(x, 3.6, -8.25), C.TruckAccent, cabNo)
 		part(m, "CabPillar", Vector3.new(0.3, 3.3, 0.4), L(x, 6.55, -10.8), C.Truck, cabNo)
 		part(m, "SideWindow", Vector3.new(0.12, 3.3, 4.6), L(x, 6.55, -8.25), glassColor, glass)
 	end
@@ -1288,7 +1289,8 @@ local function buildTruck(root)
 		unit.Text = UNIT
 		unit.TextScaled = true
 		unit.Font = Enum.Font.GothamBlack
-		unit.TextColor3 = C.TruckRed
+		unit.TextColor3 = C.TruckAccent
+		unit.TextStrokeTransparency = 0
 		unit.Parent = gui
 		gui.Parent = door
 	end
@@ -1308,35 +1310,37 @@ local function buildTruck(root)
 		return p
 	end
 	for _, x in { -2.8, 2.8 } do
-		lamp("Headlight", Vector3.new(1.2, 0.8, 0.1), L(x, 3, -11.06), Color3.fromRGB(255, 240, 200), "SpotLight", {
+		local headlight = lamp("Headlight", Vector3.new(1.2, 0.8, 0.1), L(x, 3, -11.06), Color3.fromRGB(255, 246, 225), "SpotLight", {
 			Face = Enum.NormalId.Front,
-			Range = 45,
-			Angle = 70,
-			Brightness = 3,
-			Color = Color3.fromRGB(255, 240, 210),
+			Range = 70,
+			Angle = 80,
+			Brightness = 6,
+			Color = Color3.fromRGB(255, 244, 220),
 		})
+		-- Low beam: a soft pool of light on the road right in front of the truck.
+		light(headlight, "PointLight", { Range = 16, Brightness = 1.4, Color = Color3.fromRGB(255, 236, 200), Shadows = false })
 		lamp("Taillight", Vector3.new(0.8, 0.8, 0.1), L(x * 1.2, 3.2, 11.14), Color3.fromRGB(220, 30, 30), "PointLight", {
 			Range = 8,
 			Brightness = 1,
 			Color = Color3.fromRGB(255, 40, 40),
 		})
 	end
-	-- Red-white light bar on the cab roof; the client alternates it while the engine runs.
+	-- Yellow-white light bar on the cab roof; the client alternates it while the engine runs.
 	part(m, "LightBarBase", Vector3.new(6.6, 0.3, 1.2), L(0, 8.75, -9.3), Color3.fromRGB(30, 30, 32), cabNo)
 	for k, x in { -2.4, -0.8, 0.8, 2.4 } do
-		local red = k == 1 or k == 4
-		local c = if red then Color3.fromRGB(230, 30, 30) else Color3.fromRGB(240, 240, 255)
-		local seg = lamp("LightBar", Vector3.new(1.4, 0.45, 0.95), L(x, 9.12, -9.3), c, if red then "PointLight" else nil, {
-			Range = 16,
-			Brightness = 1.2,
-			Color = Color3.fromRGB(255, 40, 40),
+		local amber = k == 1 or k == 4
+		local c = if amber then Color3.fromRGB(255, 190, 20) else Color3.fromRGB(240, 240, 255)
+		local seg = lamp("LightBar", Vector3.new(1.4, 0.45, 0.95), L(x, 9.12, -9.3), c, "PointLight", {
+			Range = if amber then 22 else 16,
+			Brightness = if amber then 1.8 else 1.2,
+			Color = if amber then Color3.fromRGB(255, 180, 30) else Color3.fromRGB(235, 240, 255),
 		})
 		seg:SetAttribute("Phase", k % 2)
 	end
-	lamp("Beacon", Vector3.new(1, 0.5, 1), L(0, 9.15, 8.3), Color3.fromRGB(255, 150, 30), "PointLight", {
-		Range = 14,
-		Brightness = 1,
-		Color = Color3.fromRGB(255, 150, 30),
+	lamp("Beacon", Vector3.new(1, 0.5, 1), L(0, 9.15, 8.3), Color3.fromRGB(255, 190, 20), "PointLight", {
+		Range = 20,
+		Brightness = 1.4,
+		Color = Color3.fromRGB(255, 180, 30),
 	})
 	-- Roof rack with the gear of a paranormal clean-up crew (no collision, no shadows).
 	local gear = { CanCollide = false, CastShadow = false }
@@ -1355,7 +1359,7 @@ local function buildTruck(root)
 		part(m, "CylinderBand", Vector3.new(0.25, 1.15, 1.15), L(-1.8, rackY + 0.6, z) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(25, 25, 25), { CanCollide = false, CastShadow = false, Shape = Enum.PartType.Cylinder })
 	end
 	part(m, "HoseReel", Vector3.new(0.6, 2.2, 2.2), L(1.7, rackY + 0.35, 1.6) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(28, 28, 30), { CanCollide = false, CastShadow = false, Shape = Enum.PartType.Cylinder })
-	part(m, "Toolbox", Vector3.new(1.6, 0.9, 1.1), L(1.8, rackY + 0.45, -3), C.TruckRed, gear)
+	part(m, "Toolbox", Vector3.new(1.6, 0.9, 1.1), L(1.8, rackY + 0.45, -3), C.TruckAccent, gear)
 	local pod = part(m, "ScannerPod", Vector3.new(1.4, 0.9, 1.6), L(-1.9, rackY + 0.45, 3.6), Color3.fromRGB(50, 54, 58), gear)
 	part(m, "ScannerPodScreen", Vector3.new(1.0, 0.5, 0.05), pod.CFrame * CFrame.new(0, 0.1, -0.82), Color3.fromRGB(120, 255, 140), { CanCollide = false, CastShadow = false, Material = Enum.Material.Neon })
 	part(m, "DishPost", Vector3.new(0.3, 1.4, 0.3), L(1.6, rackY + 0.7, 6), Color3.fromRGB(60, 60, 64), gear)

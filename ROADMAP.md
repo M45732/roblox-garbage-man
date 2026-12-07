@@ -17,6 +17,7 @@ Status: ✅ fertig · 🔧 in Arbeit / offen · 💡 Idee · ⛔ ausgeschlossen 
 | Straßenquadrat 07.12. | Quadrat mit abgerundeten Ecken, 12 Stopps (Spielplatz + Hochhaus), längere Vorgärten, Depot-Rundkurs mit Kippkante, Abladeszene, wachsender Müllberg | ✅ (Build 23, Branch `ring-road`) |
 | Leben 07.12. | Müllberg aus gestapelten Säcken, Passanten, falsche Passanten, Mädchen auf der Schaukel, Startplatte ins Depot | ✅ (Build 24, Branch `ring-road`) |
 | Datenbank 07.12. | PC mit Incident-Datenbank (Depot + zuhause), Abenddämmerung im Depot, Heckschild neu | ✅ (Build 25, Branch `ring-road`) |
+| Verfolgung 07.12. | Zusammenbruch mit Verfolgung oder Blackout, Jumpscare, Wiederbeleben, Aufwachen im Depot, 3 Verwarnungen = Game over, Einsteigen mit Countdown, Verfolgerkamera für alle, gelbe Lichter, Scanner mit 3 Ladungen und Umriss, Musik | ✅ (Build 26, Branch `ring-road`) |
 
 ## Als Nächstes (Vorschlag, Reihenfolge offen)
 
@@ -108,14 +109,13 @@ Risiken, falls doch gewünscht:
   - Cheaten über manipulierte Clients ist kaum möglich, weil der Server alles zählt
   - Testen braucht einen veröffentlichten Place mit aktivierten API-Diensten
 
-### FR-5 Verfolgungs-KI — ⛔ ausgeschlossen
+### FR-5 Verfolgungs-KI — ✅ einfach umgesetzt (Build 26, V1)
 
-Ausgebrochene Anomalien schauen nur zu und verschwinden bei Annäherung.
+Nur beim Nervenzusammenbruch und nur durch eine Bedrohung, die man zuhause nicht abgewehrt hat. Der Verfolger läuft geradeaus durch Zäune und Häuser (keine Pfadsuche) und meidet das Licht der Straßenlaternen. Die ausgebrochenen Gestalten aus dem Müllwagen schauen weiter nur zu.
 
-Risiken, falls doch gewünscht:
-- Pfadsuche auf der Karte
-- Fairness gegenüber dem Angst- und Erstarren-System
-- Koop-Synchronisierung
+Offen:
+- Pfadsuche, falls das Durch-Wände-Laufen stört
+- mit 2 echten Clients testen (Liegen, Wiederbeleben, Countdown)
 
 ### FR-6 Mehr als 2 Spieler — 💡
 

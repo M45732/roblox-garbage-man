@@ -147,7 +147,7 @@ Nach dem Ausstempeln folgt ein kurzes Zwischenspiel („THAT NIGHT…“, 8–12
 | grünes Glühen | **TOXIC WASTE**: leckendes Fass, leuchtende Pfütze, aufsteigende Funken |
 | Fehlalarm | **JUST TRASH**: aufgerissener Sack, Dose, Bananenschale |
 
-- **Reparatur:** Ist etwas ausgebrochen, ist der Einfüllschacht am nächsten Morgen noch aufgerissen. Erst nach der Reparatur am Heck (E halten, 35 $ plus 15 $ je weiterem Ausbrecher) kann man losfahren. Das Geld wird auch abgebucht, wenn der Geldbeutel dadurch ins Minus geht. Mit Minus kann man im Shop nichts kaufen.
+- **Reparatur:** Ist etwas ausgebrochen, ist der Einfüllschacht am nächsten Morgen noch aufgerissen. Erst nach der Reparatur am Heck (E halten, 35 $ plus 15 $ je weiterem Ausbrecher) kann man losfahren. Reicht das Geld nicht, zahlt die Firma und es gibt eine Verwarnung (Build 26).
 - **Ausbruch:** Wurde eine Anomalie verdichtet, zeigt das Zwischenspiel danach den Truck. Der Einfüllschacht ist von innen aufgerissen, mit Kratzspuren, und eine dunkle Spur führt zum Tor. Der Bericht vermerkt den Ausbruch.
 - **Am nächsten Morgen:** Die enthüllten Gestalten stehen noch hinter Glas. Die entkommenen stehen in ihrer wahren Gestalt an der Route (auf dem Rasen innen am Ring) und schauen zu. Kommt man näher als 28 Studs, sind sie weg, mit Schlag-Sound und Untertitel. Sie verfolgen niemanden.
 - **Replay und neuer Lauf:** Replay eines Tages nutzt die Nacht davor. „New run“ löscht alles.
@@ -162,8 +162,7 @@ Nach dem Ausstempeln folgt ein kurzes Zwischenspiel („THAT NIGHT…“, 8–12
   - langsamer nahe am Truck und mit Lampe unter einer Laterne
   - sinkt im Fahrerhaus und im Depot
   - Ab etwa der Hälfte zieht sich der Bildrand zu und ein Herzschlag setzt ein.
-- **Erstarren:** Ist der Balken voll, kann man sich nicht mehr bewegen und lässt fallen, was man trägt. Im Koop hilft der Partner per E-gedrückt-Halten („Help up“), danach liegt die Angst bei 35 %. Hilft niemand innerhalb von 30 s, oder sind alle erstarrt (solo: sofort), folgt der **Blackout**.
-- **Blackout:** „EVERYTHING GOES BLACK“, dann die Nacht (wahre Gestalten, Ausbrüche), dann „YOU WAKE UP AT HOME“ im Schlafzimmer. Der Tag ist vorbei. Alles bis dahin Entschiedene zählt. Restliche Stopps sind „NOT COLLECTED“, der Grundlohn wird anteilig gezahlt.
+- **Nervenzusammenbruch** (Balken voll): siehe „Verfolgung, Verwarnungen und Truck (Build 26)“ weiter unten. Man lässt fallen, was man trägt, und wird entweder gejagt oder hat einen kurzen Blackout.
 - **Zusatz-Müll zu Fuß:** An manchen Stopps liegt zusätzlich Müll im Vorgarten oder im dunklen Hinterhof. Das Ziel zeigt „+1 extra pickup nearby on foot“. Gleiche Regeln wie beim normalen Müll und eigene Zeilen im Bericht („Extra“). Er bringt Geld, kostet aber Nerven. Losfahren geht erst, wenn niemand mehr etwas trägt.
 - **Interaktive Säcke:**
   - **Sack mit Beinen** (Hinterhof): läuft weg, wenn man ihm zu nahe kommt, bis zu 4-mal. Im Lichtkegel der Taschenlampe erstarrt er. Wahre Gestalt: **SCUTTLER**.
@@ -181,7 +180,7 @@ Nach dem Ausstempeln folgt ein kurzes Zwischenspiel („THAT NIGHT…“, 8–12
 
 ## Ton
 
-Alle IDs stehen in `src/shared/Sounds.luau`. Lange Clips werden über `Sounds.Trim` gekürzt. Quellen: kostenlose Creator-Store-Audios von ProSoundEffects bzw. APMOfficial (von Roblox lizenziert). Der Rückfahrpiepser stammt von Andrewdude302 (öffentlich).
+Alle IDs stehen in `src/shared/Sounds.luau`. Lange Clips werden über `Sounds.Trim` gekürzt. Musik (Build 26, Gruppe `GM_Music`): ein hohler Hintergrundton, leise im Depot und bei der Fahrt, am lautesten am Stopp, und ein sich aufbauender Ton während einer Verfolgung. Quellen: kostenlose Creator-Store-Audios von ProSoundEffects bzw. APMOfficial (von Roblox lizenziert). Der Rückfahrpiepser stammt von Andrewdude302 (öffentlich).
 
 ## Struktur
 
@@ -194,13 +193,14 @@ src/client/   GarbageManClient (HUD, Crew-Anzeige, Shop, Untertitel, Effekte, Fe
 tools/        make_build.ps1 → build/build.luau
 ```
 
-Der Server ist autoritativ für Tag, Phase, Stopp, Crew, Träger, Entscheidungen, Quarantäne, Geld, Besitz und Ladungen. Alles liegt nur im Speicher des laufenden Spiels: kein DataStore, keine Verfolgungs-KI, kein freies Fahren.
+Der Server ist autoritativ für Tag, Phase, Stopp, Crew, Träger, Entscheidungen, Quarantäne, Geld, Besitz und Ladungen. Alles liegt nur im Speicher des laufenden Spiels: kein DataStore, kein freies Fahren. Den Verfolger beim Zusammenbruch bewegt der Server.
 
 Nur in Studio gibt es zum Debuggen `ServerStorage.GMDebug` (BindableFunction). Befehle:
 - `state`, `crew`, `as k` (handelt als Crew-Mitglied k)
 - `goto`: cab, rear, lockerR, find, house i, clock, window, shop, far
 - `act`: Depart, PickUp, Compact, Quarantine, ClockOut, Continue, Replay, NewGame, OpenShop, Buy id, Scan id
 - `wallet [n]`, `tools`, `plates`, `window`
+- `breakdown [variant|none]` (Zusammenbruch auslösen), `chase` (Abstand des Verfolgers), `strike [Grund] [now]` (Verwarnung, `now` = bei der dritten sofort Game over)
 
 ## Bekannte offene Punkte
 
@@ -301,3 +301,19 @@ Nur Atmosphäre. Die Figuren sind keine Pickups, verfolgen niemanden und blockie
   - Nach „Depart“ wird es in etwa 50 s langsam Nacht, und die Nacht bleibt bis zur nächsten Schicht.
 - **Heckschild:** „DON'T COMPACT IF IT MOVES“, einzeilig.
 - **Debug:** `GMDebug:Invoke("db")` gibt die Daten der Datenbank als JSON zurück.
+
+## Verfolgung, Verwarnungen und Truck (Build 26)
+
+- **Nervenzusammenbruch** (NERVES voll an einem Stopp):
+  - **Gejagt:** Hat man zuhause in der Nacht davor eine Bedrohung nicht abgewehrt, steht ihre wahre Gestalt 40 Studs hinter einem und kommt auf einen zu, etwas langsamer als Gehen, geradewegs durch Zäune und Häuser. Bildschirm: „RUN — THE CAB OR A STREET LAMP“, roter Puls, Verfolgungsmusik. Sicher: in die Cab steigen, oder 20 s unter einer Straßenlaterne bleiben (sie wartet am Rand des Lichts). Danach liegt die Angst bei 50.
+  - **Blackout:** Gab es nichts dergleichen, wird es 3 s schwarz („BREATHE“), man kann sich nicht bewegen. Danach Angst 60.
+- **Erwischt:** Jumpscare (die Gestalt springt in die Kamera, roter Blitz, ihr Name). Im Koop bleibt man liegen; der Partner belebt einen wieder (E halten, „Revive“), danach Angst 35. Liegt niemand mehr auf den Beinen oder kommt 30 s keine Hilfe, ist der Tag vorbei: „EVERYTHING GOES BLACK“, dann „YOU WAKE UP IN THE DEPOT“. Der Truck steht im Hof, das Tor ist zu. Man stempelt aus; restliche Stopps gelten als „NOT COLLECTED“, der Grundlohn wird anteilig gezahlt. Danach Nacht und Zuhause wie sonst.
+- **Verwarnungen** (HUD neben dem Geld: ●○○, auch im RUN-Reiter der Datenbank):
+  - erwischt (Tag verloren)
+  - Reparatur am Morgen nicht bezahlbar (die Firma zahlt)
+  - zwei oder mehr Anomalien an einem Tag verdichtet
+  - Die dritte Verwarnung beendet den Run: „TERMINATED“ mit allen Verwarnungen und den Run-Zahlen, nur noch „New run from Day 1“. Beim Erwischtwerden und bei der Reparatur sofort, bei verdichteten Anomalien nach der Nacht. Replay stellt die Verwarnungen vom Morgen wieder her.
+- **Einsteigen:** „Get in“ an der Fahrertür setzt nur einen selbst in die Cab. Solo fährt der Truck sofort. Im Koop startet ein Countdown von 10 s („TRUCK LEAVES IN 7“); sitzen alle, geht es sofort los, sonst werden die anderen danach eingeladen. Wer einen Sack trägt, wird abgewartet; geht jemand zu Boden, wird der Countdown abgebrochen. Gilt auch für die Fahrt zurück ins Depot.
+- **Kamera:** In der Cab sehen alle den Truck von hinten, auch wer zu Fuß in der Ego-Perspektive spielt; beim Aussteigen geht es zurück.
+- **Truck:** Scheinwerfer heller und weiter (Reichweite 70) mit Abblendlicht vor dem Truck; Dachbalken und Rundumleuchte gelb-weiß; Streifen, Kabinenseiten, Schriftzug „BAG“, „UNIT 13“ und Werkzeugkiste gelb. Rücklichter bleiben rot.
+- **Scanner:** 3 Ladungen pro Nacht und Scanner. Mit einem Scanner in der Hand bekommt der Sack vor einem (bis ~11 Studs, in Blickrichtung) einen Umriss in der Scannerfarbe; ein Klick scannt genau diesen. Das geht bei jedem noch offenen Sack an jedem Haus und bei den Extras, solange der Truck parkt. Die Anzeige nennt die verbleibenden Ladungen.

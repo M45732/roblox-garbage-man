@@ -4,9 +4,12 @@
 -- Co-op for up to Layout.MaxCrew (2) players: the first two players are the crew and
 -- share the truck, the wallet, the scanners and their charges. Anyone beyond that
 -- watches. Whoever lifts a pickup carries it and decides on it. Run memory only.
--- Outside the truck a fear meter climbs (dark, anomalies, alone); full = you freeze.
--- A partner can help you up; if nobody can, the crew blacks out: the day ends there,
--- everything decided so far counts, and you wake up at home.
+-- Outside the truck a fear meter climbs (dark, anomalies, alone); full = a breakdown.
+-- If something followed you home last night and was not countered, it now hunts you
+-- (escape into the cab or stay under a street lamp); otherwise you black out for a
+-- moment. Caught: jumpscare. A partner can revive you where you fell; if nobody can,
+-- the day ends: you wake up in the locked depot next to the truck (one warning).
+-- Three warnings and the company terminates the contract (game over).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -56,8 +59,22 @@ local FEAR_ALONE = 0.3 -- added per second when the partner is far away
 local FEAR_CAB = 6 -- drop per second while seated in the cab
 local FEAR_SAFE = 3 -- drop per second at the depot
 local LAMP_RADIUS = 18
-local REVIVE_WINDOW = 30 -- seconds a frozen crew member waits for help
+local REVIVE_WINDOW = 30 -- seconds a caught crew member waits for help
 local REVIVED_FEAR = 35
+-- Breakdown (fear full)
+local CHASE_SPEED = 13.5 -- studs/s; players walk 16
+local CHASE_SPAWN = 40 -- studs behind the player
+local CHASE_CATCH = 3.6
+local CHASE_SAFE_LIT = 20 -- seconds under a street lamp until it gives up
+local CHASE_MAX = 75 -- it gives up after this long in any case
+local CHASE_AFTER_FEAR = 50
+local BLACKOUT_SECONDS = 3
+local BLACKOUT_AFTER_FEAR = 60
+local WAKE_FEAR = 30
+-- Boarding: whoever gets in first starts the countdown for the others.
+local BOARD_COUNTDOWN = 10
+-- Warnings
+local STRIKES_MAX = 3
 -- Torch
 local BATTERY_DRAIN = 0.3 -- percent per second while on
 -- Runner bags
@@ -100,10 +117,14 @@ local finds = {} -- [stop] = record from FindModels.Spawn
 local wallet = 0
 local owned = {} -- [scannerId] = true
 local charges = {} -- [scannerId] = charges left today
-local dayStart = { Wallet = 0, Owned = {}, Heap = { Stage = 0, Bags = 0 }, Load = nil :: any } -- restored by Replay
+local dayStart = { Wallet = 0, Owned = {}, Heap = { Stage = 0, Bags = 0 }, Load = nil :: any, Strikes = {} } -- restored by Replay
 local runLog = {} -- [day] = { Secured, Anomalies, Pay } of the last clock-out of that day
 local nightReveal = {} -- [day] = quarantine list of that day, shown as true forms overnight
 local escapedOn = {} -- [day] = variants of anomalies compacted that day (they break out)
+local hauntOn = {} -- [day] = home threats not countered the night before (they hunt that day)
+local strikes = {} -- warnings this run: { Day, Reason }
+local gameOver = nil -- { Reason, Day } once the third warning came
+local leaving = nil -- { At, Run } while the truck waits for the rest of the crew
 
 -- A broken-out compactor must be repaired the next morning before the route.
 -- The wallet may go below zero for it.
@@ -322,6 +343,12 @@ local function snapshot()
 		CarrierName = if mainCarrier() then mainCarrier().DisplayName else nil,
 		RepairDue = repairDue,
 		Shaken = shakenFor[state.Day] or 1,
+		Haunted = hauntOn[state.Day] ~= nil and #hauntOn[state.Day] > 0,
+		Strikes = strikes,
+		StrikesMax = STRIKES_MAX,
+		GameOver = if gameOver then { Reason = gameOver.Reason, Day = gameOver.Day, Run = runSummary() } else nil,
+		Leaving = if leaving then leaving.At else nil,
+		EndedEarly = state.EndedEarly == true,
 		Load = { Bags = load.Bags, Stuck = load.Stuck },
 		HeapBags = heap.Bags,
 		HeapStage = heap.Stage,
@@ -387,12 +414,13 @@ local function refreshPrompts()
 	local count = state:StopCount()
 	local decided = state.Decisions[i] ~= nil
 	local holding = next(carrying) ~= nil
-	world.CabPrompt.Enabled = not busy and not holding and not anyDown() and ((phase == "Depot" and repairDue <= 0) or (phase == "AtStop" and decided))
+	-- Each crew member gets in on their own; the first one starts the countdown.
+	world.CabPrompt.Enabled = not busy and not anyDown() and gameOver == nil and ((phase == "Depot" and repairDue <= 0) or (phase == "AtStop" and decided))
 	repairPrompt.Enabled = phase == "Depot" and repairDue > 0
 	unloadPrompt.Enabled = not busy and not holding and (phase == "Return" or phase == "Depot") and load.Bags > 0 and truckAtTip()
 	unloadPrompt.ObjectText = string.format("%d bag%s onto the heap", load.Bags, if load.Bags == 1 then "" else "s")
 	repairPrompt.ObjectText = string.format("Torn open overnight — $%d", repairDue)
-	world.CabPrompt.ActionText = if phase == "Depot" then "Start route" elseif i >= count then "Return to depot" else "Drive to next stop"
+	world.CabPrompt.ActionText = if phase == "Depot" then "Get in · start route" elseif i >= count then "Get in · return to depot" else "Get in · next stop"
 	local anyCarry = phase == "AtStop" and holding
 	world.HopperPrompt.Enabled = anyCarry
 	for _, pp in world.LockerPrompts do
@@ -532,12 +560,14 @@ local function dropCarried(who: Player)
 	if c.Kind == "main" then
 		if state:DropCarried(c.Stop) and finds[c.Stop] then
 			FindModels.ReturnToBase(finds[c.Stop])
+			finds[c.Stop].Model:SetAttribute("Carried", nil)
 		end
 	else
 		local ex = extras[c.Index]
 		if ex and not ex.Decision then
 			ex.Picked = false
 			FindModels.ReturnToBase(ex.Rec)
+			ex.Rec.Model:SetAttribute("Carried", nil)
 		end
 	end
 	refreshPrompts()
@@ -568,6 +598,7 @@ local function startCarry(player: Player, rec, entry: { [string]: any })
 			end
 		end)
 	end
+	rec.Model:SetAttribute("Carried", true) -- no scan outline while in someone's arms
 	if rec.Bag:GetAttribute("Active") ~= nil then
 		-- Beeper / emitter: the sound now comes from what is being carried.
 		rec.Bag:SetAttribute("Source", "the bag " .. player.DisplayName .. " is holding")
@@ -730,28 +761,52 @@ local Actions = {}
 local startHome -- defined with the night at home
 local standUp -- defined with the fear meter
 
-function Actions.Depart(player: Player)
-	if not isCrew(player) then
-		return rejected("Depart", "not in the crew")
+-- A warning from the company. The third one ends the run (the caller decides when the
+-- TERMINATED screen comes: right away, or after the night).
+local function addStrike(reason: string): boolean
+	if not state or gameOver then
+		return gameOver ~= nil
 	end
-	if busy then
-		return rejected("Depart", "busy")
+	table.insert(strikes, { Day = state.Day, Reason = reason })
+	if #strikes >= STRIKES_MAX then
+		gameOver = { Reason = reason, Day = state.Day }
 	end
-	if not near(player, world.CabDoor) then
-		return rejected("Depart", "too far from the cab")
+	fx("Strike", { Count = #strikes, Max = STRIKES_MAX, Reason = reason, Over = gameOver ~= nil })
+	broadcast()
+	return gameOver ~= nil
+end
+
+-- Game over now: the report screen becomes the TERMINATED screen.
+local function terminateNow()
+	if not state then
+		return
 	end
-	if next(carrying) ~= nil then
-		return rejected("Depart", "someone is still carrying a pickup")
+	leaving = nil
+	busy = false
+	state.Phase = "Complete"
+	refreshPrompts()
+	broadcast()
+	fx("Terminated", { Reason = gameOver and gameOver.Reason or "?" })
+end
+
+-- Is every crew member sitting in their seat?
+local function allAboard(): boolean
+	for k, p in crew do
+		local _, hum = rootOf(p)
+		local seat = truck.Seats[k] or truck.Seats[1]
+		if not hum or hum.SeatPart ~= seat then
+			return false
+		end
 	end
-	if anyDown() then
-		return rejected("Depart", "a crew member is frozen")
-	end
-	if state.Phase == "Depot" and repairDue > 0 then
-		return rejected("Depart", "the compactor needs repairing first")
-	end
+	return true
+end
+
+local function departNow()
+	leaving = nil
 	local fromStop = state.StopIndex
 	local ok, target = state:BeginDrive()
 	if not ok then
+		broadcast()
 		return rejected("Depart", target)
 	end
 	busy = true
@@ -759,6 +814,69 @@ function Actions.Depart(player: Player)
 	broadcast()
 	task.spawn(drive, fromStop, target, runId)
 	return true, target
+end
+
+-- The cab door: get in. Alone (or once everyone sits) the truck leaves right away;
+-- otherwise the others get BOARD_COUNTDOWN seconds to come, then they are fetched in.
+-- The same rule holds for the last ride home: the shift goes on once the truck is back.
+function Actions.Depart(player: Player)
+	if not isCrew(player) then
+		return rejected("Depart", "not in the crew")
+	end
+	if busy or gameOver then
+		return rejected("Depart", "busy")
+	end
+	if not near(player, world.CabDoor) then
+		return rejected("Depart", "too far from the cab")
+	end
+	if carrying[player] then
+		return rejected("Depart", "still carrying a pickup")
+	end
+	if anyDown() then
+		return rejected("Depart", "a crew member is down")
+	end
+	if state.Phase == "Depot" and repairDue > 0 then
+		return rejected("Depart", "the compactor needs repairing first")
+	end
+	local target, err = state:NextTarget()
+	if not target then
+		return rejected("Depart", err)
+	end
+	local _, hum = rootOf(player)
+	truck:Board(hum, crewIndex(player))
+	if #crew <= 1 or allAboard() then
+		return departNow()
+	end
+	if not leaving then
+		leaving = { At = workspace:GetServerTimeNow() + BOARD_COUNTDOWN, Run = runId }
+		fx("Leaving", { By = player.DisplayName, ById = player.UserId, Seconds = BOARD_COUNTDOWN })
+		broadcast()
+	end
+	return true, "waiting"
+end
+
+-- While the truck waits: leave once everyone sits or the time is up (a pickup in
+-- someone's arms is finished first); a crew member going down calls it off.
+local function leavingTick()
+	if not leaving then
+		return
+	end
+	if not state or leaving.Run ~= runId or busy or gameOver or (state.Phase ~= "Depot" and state.Phase ~= "AtStop") then
+		leaving = nil
+		broadcast()
+		return
+	end
+	if anyDown() then
+		leaving = nil
+		fx("LeavingCancelled", {})
+		broadcast()
+		return
+	end
+	if allAboard() then
+		departNow()
+	elseif workspace:GetServerTimeNow() >= leaving.At and next(carrying) == nil then
+		departNow()
+	end
 end
 
 function Actions.PickUp(player: Player, stop: number)
@@ -980,6 +1098,8 @@ local function finishHome()
 	local shaken = math.min(HomeCatalog.ShakenMax, 1 + HomeCatalog.ShakenPerThreat * #unresolved)
 	if DayConfig.Days[state.Day + 1] then
 		shakenFor[state.Day + 1] = if #unresolved > 0 then shaken else nil
+		-- What was not countered comes back on the route tomorrow and hunts whoever breaks down.
+		hauntOn[state.Day + 1] = if #unresolved > 0 then table.clone(unresolved) else nil
 	end
 	result.Home = {
 		Threats = #home.Threats,
@@ -1010,6 +1130,9 @@ local function finishHome()
 				state.Phase = "Complete"
 				refreshPrompts()
 				broadcast()
+				if gameOver then
+					fx("Terminated", { Reason = gameOver.Reason })
+				end
 			end
 		end)
 	end)
@@ -1104,6 +1227,11 @@ local function finishDay(result, wakeHome: boolean)
 	settleExtras(result)
 	wallet += result.Pay.Total
 	result.Wallet = wallet
+	-- Two or more anomalies in the press in one shift: a warning.
+	if result.Compacted >= 2 then
+		addStrike(string.format("%d anomalies compacted on day %d", result.Compacted, state.Day))
+		result.Strike = "Warning: " .. result.Compacted .. " anomalies went into the press."
+	end
 	-- Report: the whole result (the night at home is added to it later), for the database.
 	runLog[state.Day] = { Secured = result.Secured, Anomalies = result.Anomalies, Pay = result.Pay.Total, Report = result }
 	result.Run = runSummary()
@@ -1201,8 +1329,9 @@ function Actions.ClockOut(player: Player)
 	return true, result
 end
 
--- Scan the active pickup with one of the crew's scanners. One charge per night, shared.
-function Actions.Scan(player: Player, scannerId: string)
+-- Scan a pickup with one of the crew's scanners: the bag the player faces (outlined on
+-- their screen), any undecided one in range. ChargesPerDay per night, shared by the crew.
+function Actions.Scan(player: Player, scannerId: string, aimed: Instance?)
 	if not isCrew(player) then
 		return rejected("Scan", "not in the crew")
 	end
@@ -1217,23 +1346,34 @@ function Actions.Scan(player: Player, scannerId: string)
 		FxEvent:FireClient(player, { Kind = "ScanEmpty", Scanner = scannerId })
 		return rejected("Scan", "battery empty")
 	end
-	if busy or state.Phase ~= "AtStop" then
+	if state.Phase ~= "AtStop" then
 		FxEvent:FireClient(player, { Kind = "ScanNothing", Scanner = scannerId })
 		return rejected("Scan", "no pickup here")
 	end
-	-- The stop's pickup, or an extra pickup, within range and not yet decided.
-	local stop = state.StopIndex
-	local rec = nil
-	local main = finds[stop]
-	if main and not state.Decisions[stop] and near(player, main.Bag, SCAN_RANGE) then
-		rec = main
+	-- Every undecided pickup in range (any house's bag, extras); the aimed one wins,
+	-- else the nearest.
+	local candidates = {}
+	for stop, r in finds do
+		if not state.Decisions[stop] and r.Bag.Parent and near(player, r.Bag, SCAN_RANGE) then
+			table.insert(candidates, r)
+		end
 	end
-	if not rec then
-		for _, ex in extras do
-			if not ex.Decision and ex.Rec.Bag.Parent and near(player, ex.Rec.Bag, SCAN_RANGE) then
-				rec = ex.Rec
-				break
-			end
+	for _, ex in extras do
+		if not ex.Decision and ex.Rec.Bag.Parent and near(player, ex.Rec.Bag, SCAN_RANGE) then
+			table.insert(candidates, ex.Rec)
+		end
+	end
+	local rec = nil
+	local root = rootOf(player)
+	local best = math.huge
+	for _, r in candidates do
+		if aimed ~= nil and (r.Model == aimed or r.Bag == aimed) then
+			rec = r
+			break
+		end
+		local d = if root then (r.Bag.Position - root.Position).Magnitude else 0
+		if d < best then
+			best, rec = d, r
 		end
 	end
 	if not rec then
@@ -1244,7 +1384,7 @@ function Actions.Scan(player: Player, scannerId: string)
 	syncAllTools()
 	local positive = rec.Entry.Kind == item.Detects
 	-- Both crew members see the reading; the scanning player's name goes along.
-	fx("Scan", { Scanner = scannerId, Positive = positive, Part = rec.Bag, By = player.DisplayName, ById = player.UserId })
+	fx("Scan", { Scanner = scannerId, Positive = positive, Part = rec.Bag, By = player.DisplayName, ById = player.UserId, Left = charges[scannerId] })
 	broadcast()
 	return true, positive
 end
@@ -1305,15 +1445,22 @@ function Actions.Repair(player: Player)
 		return rejected("Repair", "too far from the compactor")
 	end
 	local cost = repairDue
-	wallet -= cost
+	-- Short of money: the company pays, and writes it down as a warning.
+	local covered = wallet < cost
+	if not covered then
+		wallet -= cost
+	end
 	repairDue = 0
 	local damage = world.Runtime:FindFirstChild("Breakout")
 	if damage then
 		damage:Destroy()
 	end
-	fx("Repaired", { Cost = cost, By = player.DisplayName, Part = world.Hopper, Wallet = wallet })
+	fx("Repaired", { Cost = if covered then 0 else cost, Covered = covered, By = player.DisplayName, Part = world.Hopper, Wallet = wallet })
 	refreshPrompts()
 	broadcast()
+	if covered and addStrike(string.format("Company paid the $%d repair", cost)) then
+		terminateNow()
+	end
 	return true
 end
 
@@ -1568,6 +1715,9 @@ end
 
 function standUp(player: Player)
 	player:SetAttribute("GM_Down", false)
+	if player.Character then
+		player.Character:SetAttribute("GM_Lying", nil)
+	end
 	local root, hum = rootOf(player)
 	if hum then
 		hum.WalkSpeed = NORMAL_WALKSPEED
@@ -1580,32 +1730,60 @@ function standUp(player: Player)
 	end
 end
 
--- The crew could not hold out: the day ends at this stop. Whatever was decided counts;
--- after the night everyone wakes up at home.
+local endChase -- defined with the chase
+
+-- Nobody is left standing: the day ends at this stop (a warning). Whatever was decided
+-- counts, the rest is missed. Everyone wakes up in the locked depot next to the truck
+-- and clocks out from there. On the third warning the run ends right here.
 local function dayOver()
 	if not state or state.Phase ~= "AtStop" then
 		return
 	end
+	leaving = nil
 	for _, p in crew do
+		endChase(p, "over")
 		dropCarried(p)
-		standUp(p)
 		setTorch(p, false)
 	end
-	local ok, result = state:EndEarly()
-	if not ok then
+	local over = addStrike(string.format("Caught on the route, day %d", state.Day))
+	fx("Blackout", { Wake = not over })
+	if over then
+		local ok, result = state:EndEarly()
+		if ok then
+			settleExtras(result)
+			wallet += result.Pay.Total
+			result.Wallet = wallet
+			runLog[state.Day] = { Secured = result.Secured, Anomalies = result.Anomalies, Pay = result.Pay.Total, Report = result }
+		end
+		task.delay(1.5, terminateNow)
 		return
 	end
-	fx("Blackout", {})
-	finishDay(result, true)
-	-- Out of sight during the fade: everyone back to the depot for the morning.
-	task.delay(1.2, function()
-		for k, p in crew do
-			local char = p.Character
-			if char then
-				char:PivotTo(Layout.PlayerStarts[k] or Layout.PlayerStart)
-			end
-			setFear(p, 0)
+	-- TourState: the route is over; clocking out settles it with the rest "Missed".
+	state.EndedEarly = true
+	state.Phase = "Return"
+	state.Target = nil
+	busy = true
+	refreshPrompts()
+	broadcast()
+	local myRun = runId
+	task.delay(1.4, function()
+		if runId ~= myRun or not state then
+			return
 		end
+		truck:Reset()
+		truck:SetEngine(false)
+		truck:PivotTo(truckRestCF())
+		onArriveDepot()
+		for k, p in crew do
+			standUp(p)
+			setWalkSpeed(p, NORMAL_WALKSPEED)
+			setFear(p, WAKE_FEAR)
+			placeAt(p, exitCFrame(k))
+		end
+		busy = false
+		refreshPrompts()
+		broadcast()
+		fx("WakeDepot", {})
 	end)
 end
 
@@ -1628,8 +1806,8 @@ function Actions.Revive(helper: Player, target: Player)
 	return true
 end
 
--- Fear is full: frozen in place. A partner can help (hold E); if nobody is left standing,
--- or nobody comes within REVIVE_WINDOW seconds, the crew blacks out.
+-- Caught: down where it got you. A partner can revive you (hold E); if nobody is left
+-- standing, or nobody comes within REVIVE_WINDOW seconds, the day is over.
 local function goDown(player: Player)
 	if isDown(player) or not state or state.Phase ~= "AtStop" then
 		return
@@ -1637,6 +1815,9 @@ local function goDown(player: Player)
 	dropCarried(player)
 	setTorch(player, false)
 	player:SetAttribute("GM_Down", true)
+	if player.Character then
+		player.Character:SetAttribute("GM_Lying", true) -- its own client lays the character down
+	end
 	local root, hum = rootOf(player)
 	if hum then
 		hum:SetAttribute("GM_Jump", hum.JumpHeight)
@@ -1663,8 +1844,8 @@ local function goDown(player: Player)
 		if root then
 			local pp = Instance.new("ProximityPrompt")
 			pp.Name = "HelpUpPrompt"
-			pp.ActionText = "Help up"
-			pp.ObjectText = player.DisplayName .. " froze"
+			pp.ActionText = "Revive"
+			pp.ObjectText = player.DisplayName .. " is down"
 			pp.HoldDuration = 1.5
 			pp.MaxActivationDistance = 9
 			pp.RequiresLineOfSight = false
@@ -1709,6 +1890,199 @@ local function nearAnomaly(pos: Vector3): boolean
 	return false
 end
 
+---------------------------------------------------------------- breakdown: hunted or a blackout
+-- Fear full at a stop. If a threat from home was not countered last night, its true form
+-- appears CHASE_SPAWN studs behind you and walks you down (a little slower than you,
+-- straight through fences and houses). Safe: in the cab, or CHASE_SAFE_LIT seconds
+-- under a street lamp (it waits at the edge of the light). Otherwise a short blackout.
+local chases = {} -- [player] = { Model, Off, Pos, Dir, Lit, T0, Run, Variant, Name }
+local blackedOut = {} -- [player] = true while the screen is black
+
+local function groundUnder(root: BasePart, hum: Humanoid): number
+	return root.Position.Y - hum.HipHeight - root.Size.Y / 2
+end
+
+local function litByLamp(pos: Vector3): Vector3?
+	for _, lp in lampPositions do
+		if (Vector3.new(lp.X, pos.Y, lp.Z) - pos).Magnitude < LAMP_RADIUS then
+			return lp
+		end
+	end
+	return nil
+end
+
+endChase = function(player: Player, why: string)
+	local ch = chases[player]
+	if not ch then
+		return
+	end
+	chases[player] = nil
+	player:SetAttribute("GM_Chased", nil)
+	local m = ch.Model
+	if m.Parent and why ~= "caught" then
+		for _, d in m:GetDescendants() do
+			if d:IsA("BasePart") then
+				TweenService:Create(d, TweenInfo.new(0.8), { Transparency = 1 }):Play()
+			elseif d:IsA("Light") or d:IsA("ParticleEmitter") then
+				d.Enabled = false
+			end
+		end
+		Debris:AddItem(m, 1)
+	end
+	if why == "cab" or why == "light" or why == "tired" then
+		setFear(player, math.min(player:GetAttribute("GM_Fear") or 0, CHASE_AFTER_FEAR))
+		FxEvent:FireClient(player, { Kind = "ChaseEnd", Why = why, Name = ch.Name })
+	end
+end
+
+local function startChase(player: Player, variant: string)
+	local root, hum = rootOf(player)
+	if not root or not hum then
+		return
+	end
+	dropCarried(player)
+	local f = world.Runtime:FindFirstChild("Chasers")
+	if not f then
+		f = Instance.new("Folder")
+		f.Name = "Chasers"
+		f.Parent = world.Runtime
+	end
+	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	look = if look.Magnitude > 0.01 then look.Unit else Vector3.zAxis
+	local feet = Vector3.new(root.Position.X, groundUnder(root, hum), root.Position.Z)
+	local pos = feet - look * CHASE_SPAWN
+	local base = CFrame.lookAt(pos, pos + look)
+	local m = FindModels.TrueForm(variant, base, f)
+	m.Name = "Chaser_" .. player.UserId
+	CollectionService:RemoveTag(m, "GM_Float") -- the client would pin it to its spawn spot
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+		end
+	end
+	local threat = HomeCatalog.Threats[variant]
+	local name = if threat then threat.Name else FindModels.TrueFormName(variant)
+	chases[player] = {
+		Model = m,
+		Off = base:ToObjectSpace(m:GetPivot()),
+		Pos = pos,
+		Dir = look,
+		Lit = 0,
+		T0 = os.clock(),
+		Run = runId,
+		Variant = variant,
+		Name = name,
+	}
+	player:SetAttribute("GM_Chased", true)
+	FxEvent:FireClient(player, { Kind = "ChaseStart", Name = name, Model = m })
+	for _, other in crew do
+		if other ~= player then
+			FxEvent:FireClient(other, { Kind = "PartnerChased", Who = player.DisplayName, Name = name })
+		end
+	end
+end
+
+local function blackout(player: Player)
+	blackedOut[player] = true
+	dropCarried(player)
+	setWalkSpeed(player, 0)
+	FxEvent:FireClient(player, { Kind = "Breakdown", Seconds = BLACKOUT_SECONDS })
+	for _, other in crew do
+		if other ~= player then
+			FxEvent:FireClient(other, { Kind = "PartnerBlackout", Who = player.DisplayName })
+		end
+	end
+	local myRun = runId
+	task.delay(BLACKOUT_SECONDS, function()
+		blackedOut[player] = nil
+		if runId == myRun and not isDown(player) then
+			setWalkSpeed(player, NORMAL_WALKSPEED)
+			setFear(player, BLACKOUT_AFTER_FEAR)
+		end
+	end)
+end
+
+local function breakdown(player: Player)
+	if chases[player] or blackedOut[player] or isDown(player) or not state or state.Phase ~= "AtStop" then
+		return
+	end
+	local haunts = hauntOn[state.Day]
+	if haunts and #haunts > 0 then
+		local k = crewIndex(player) or 1
+		startChase(player, haunts[(k - 1) % #haunts + 1])
+	else
+		blackout(player)
+	end
+end
+
+local function caught(player: Player)
+	local ch = chases[player]
+	endChase(player, "caught")
+	FxEvent:FireClient(player, { Kind = "Caught", Name = ch and ch.Name or "?", Model = ch and ch.Model })
+	for _, other in crew do
+		if other ~= player then
+			FxEvent:FireClient(other, { Kind = "PartnerCaught", Who = player.DisplayName, Name = ch and ch.Name or "it" })
+		end
+	end
+	if ch then
+		Debris:AddItem(ch.Model, 1.8)
+	end
+	goDown(player)
+end
+
+-- Every frame: move each hunter toward its target.
+RunService.Heartbeat:Connect(function(dt)
+	if next(chases) == nil then
+		return
+	end
+	for p, ch in chases do
+		local root, hum = rootOf(p)
+		if not root or not hum or not state or state.Phase ~= "AtStop" or ch.Run ~= runId or not ch.Model.Parent then
+			endChase(p, "gone")
+			continue
+		end
+		if hum.SeatPart then
+			endChase(p, "cab")
+			continue
+		end
+		if os.clock() - ch.T0 > CHASE_MAX then
+			endChase(p, "tired")
+			continue
+		end
+		local pos = root.Position
+		local groundY = groundUnder(root, hum)
+		local lamp = litByLamp(pos)
+		local target = Vector3.new(pos.X, groundY, pos.Z)
+		if lamp then
+			ch.Lit += dt
+			if ch.Lit >= CHASE_SAFE_LIT then
+				endChase(p, "light")
+				continue
+			end
+			-- It will not step into the light: it waits at the edge, on its own side.
+			local away = Vector3.new(ch.Pos.X - lamp.X, 0, ch.Pos.Z - lamp.Z)
+			away = if away.Magnitude > 0.1 then away.Unit else Vector3.xAxis
+			target = Vector3.new(lamp.X, groundY, lamp.Z) + away * (LAMP_RADIUS + 3)
+		else
+			ch.Lit = 0
+		end
+		local flat = Vector3.new(target.X - ch.Pos.X, 0, target.Z - ch.Pos.Z)
+		local dir = if flat.Magnitude > 0.05 then flat.Unit else ch.Dir
+		ch.Dir = dir
+		local step = math.min(flat.Magnitude, CHASE_SPEED * dt)
+		ch.Pos = Vector3.new(ch.Pos.X, groundY, ch.Pos.Z) + dir * step
+		local toPlayer = Vector3.new(pos.X - ch.Pos.X, 0, pos.Z - ch.Pos.Z)
+		local face = if toPlayer.Magnitude > 0.05 then toPlayer.Unit else dir
+		ch.Model:PivotTo(CFrame.lookAt(ch.Pos, ch.Pos + face) * ch.Off)
+		if not lamp and toPlayer.Magnitude < CHASE_CATCH then
+			caught(p)
+		end
+	end
+end)
+
 local function fearTick(dt: number)
 	if not state then
 		return
@@ -1726,7 +2100,7 @@ local function fearTick(dt: number)
 		end
 		p:SetAttribute("GM_Battery", math.floor(battery[p] or 0))
 		local fear = p:GetAttribute("GM_Fear") or 0
-		if root and hum and not isDown(p) then
+		if root and hum and not isDown(p) and not chases[p] and not blackedOut[p] then
 			local seated = hum.SeatPart ~= nil
 			if state.Phase ~= "AtStop" and state.Phase ~= "Driving" then
 				fear -= FEAR_SAFE * dt
@@ -1774,7 +2148,7 @@ local function fearTick(dt: number)
 			fear = math.clamp(fear, 0, 100)
 			setFear(p, fear)
 			if fear >= 100 then
-				goDown(p)
+				breakdown(p)
 			end
 		end
 	end
@@ -1913,6 +2287,7 @@ RunService.Heartbeat:Connect(function(dt)
 		local step = tickAcc
 		tickAcc = 0
 		fearTick(step)
+		leavingTick()
 		runnerTick()
 		wakeNearbyFinds()
 		skyTick()
@@ -1941,6 +2316,11 @@ local function newRun()
 	runId += 1
 	local myRun = runId
 	busy = false
+	leaving = nil
+	for p in chases do
+		endChase(p, "reset")
+	end
+	table.clear(blackedOut)
 	for p, c in carrying do
 		if c.Conn then
 			c.Conn:Disconnect()
@@ -1978,6 +2358,7 @@ local function newRun()
 			Actions.PickUp(p, i)
 		end)
 		finds[i] = rec
+		CollectionService:AddTag(rec.Model, "GM_Scannable") -- outlined while a scanner is out
 	end
 	-- Extra pickups on foot for this day.
 	for k, exCfg in dayCfg.Extras or {} do
@@ -1988,6 +2369,7 @@ local function newRun()
 			rec.Shadow = nil
 		end
 		rec.Prompt.ObjectText = (if exCfg.Stuck then "Jammed bin lid" elseif exCfg.Fragile then "Soggy bag — don't jump" else "Extra pickup")
+		CollectionService:AddTag(rec.Model, "GM_Scannable")
 		rec.Prompt.Triggered:Connect(function(p)
 			Actions.PickUpExtra(p, k)
 		end)
@@ -2031,6 +2413,7 @@ local function startDay(dayNumber: number)
 		Owned = table.clone(owned),
 		Heap = table.clone(heap),
 		Load = { Bags = load.Bags, Kinds = table.clone(load.Kinds), Stuck = 0 },
+		Strikes = table.clone(strikes),
 	}
 	table.clear(charges)
 	for id in owned do
@@ -2050,8 +2433,12 @@ function Actions.Replay(player: Player)
 	if state.Phase ~= "Complete" then
 		return rejected("Replay", "phase")
 	end
-	-- Same day again, as it began: money and scanners from that morning.
+	if gameOver then
+		return rejected("Replay", "terminated")
+	end
+	-- Same day again, as it began: money, scanners and warnings from that morning.
 	wallet = dayStart.Wallet
+	strikes = table.clone(dayStart.Strikes or {})
 	owned = table.clone(dayStart.Owned)
 	-- The heap and the load go back to how they were that morning.
 	heap = table.clone(dayStart.Heap)
@@ -2068,7 +2455,7 @@ function Actions.Continue(player: Player)
 	if state.Phase ~= "Complete" then
 		return rejected("Continue", "phase")
 	end
-	if not DayConfig.Days[currentDay + 1] then
+	if not DayConfig.Days[currentDay + 1] or gameOver then
 		return rejected("Continue", "no next day")
 	end
 	startDay(currentDay + 1)
@@ -2088,6 +2475,9 @@ function Actions.NewGame(player: Player)
 	table.clear(nightReveal)
 	table.clear(escapedOn)
 	table.clear(shakenFor)
+	table.clear(hauntOn)
+	strikes = {}
+	gameOver = nil
 	heap = { Stage = 0, Bags = 0 }
 	load = { Bags = 0, Kinds = {}, Stuck = 0 }
 	startDay(1)
@@ -2260,6 +2650,9 @@ local function databaseData()
 		Heap = heap.Bags,
 		Wallet = wallet,
 		Repair = repairDue,
+		Strikes = strikes,
+		StrikesMax = STRIKES_MAX,
+		GameOver = gameOver,
 	}
 end
 
@@ -2295,7 +2688,12 @@ RequestEvent.OnServerEvent:Connect(function(player, what, arg)
 	elseif what == "Buy" then
 		Actions.Buy(player, arg)
 	elseif what == "Scan" then
-		Actions.Scan(player, arg)
+		-- arg: the scanner id, or { Id = scanner id, Bag = the outlined bag model }
+		if typeof(arg) == "table" then
+			Actions.Scan(player, arg.Id, arg.Bag)
+		else
+			Actions.Scan(player, arg)
+		end
 	elseif what == "Torch" then
 		Actions.Torch(player)
 	elseif what == "Sleep" then
@@ -2457,6 +2855,11 @@ Players.PlayerRemoving:Connect(function(player)
 		table.clear(runLog)
 		table.clear(nightReveal)
 		table.clear(escapedOn)
+		table.clear(shakenFor)
+		table.clear(hauntOn)
+		strikes = {}
+		gameOver = nil
+		leaving = nil
 		return
 	end
 	broadcast()
@@ -2600,6 +3003,35 @@ if IS_STUDIO then
 				setFear(p, tonumber(args[1]) or 0)
 			end
 			return p:GetAttribute("GM_Fear"), p:GetAttribute("GM_Down"), p:GetAttribute("GM_Battery")
+		elseif cmd == "breakdown" then
+			-- `breakdown shadow` = hunted by that threat; `breakdown` alone = as the day has it;
+			-- `breakdown none` = no haunt (blackout).
+			if args[1] == "none" then
+				hauntOn[state.Day] = nil
+			elseif args[1] then
+				hauntOn[state.Day] = { args[1] }
+			end
+			local p = actor()
+			setFear(p, 100)
+			breakdown(p)
+			local ch = chases[p]
+			return if ch then "chase " .. ch.Name elseif blackedOut[p] then "blackout" else "nothing"
+		elseif cmd == "chase" then
+			local p = actor()
+			local ch = chases[p]
+			local root = rootOf(p)
+			if not ch or not root then
+				return "none", p:GetAttribute("GM_Down")
+			end
+			return string.format("dist %.1f lit %.1f", (ch.Pos - root.Position).Magnitude, ch.Lit)
+		elseif cmd == "strike" then
+			if args[1] then
+				local over = addStrike(args[1])
+				if over and args[2] == "now" then
+					terminateNow()
+				end
+			end
+			return HttpService:JSONEncode({ Strikes = strikes, GameOver = gameOver })
 		elseif cmd == "extras" then
 			local out = {}
 			for k, ex in extras do

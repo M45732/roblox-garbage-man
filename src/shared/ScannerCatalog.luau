@@ -1,6 +1,6 @@
 -- ScannerCatalog: handheld testers sold at the depot supply counter.
--- Each one reads exactly one kind of anomaly (FindCatalog.Kind) and holds one
--- charge per night; the charge refills when the next day starts.
+-- Each one reads exactly one kind of anomaly (FindCatalog.Kind) and holds three
+-- charges per night; they refill when the next day starts.
 local ScannerCatalog = {}
 
 ScannerCatalog.Order = { "geiger", "ghost", "frequency", "scale" }
@@ -48,6 +48,6 @@ ScannerCatalog.Items = {
 	},
 }
 
-ScannerCatalog.ChargesPerDay = 1
+ScannerCatalog.ChargesPerDay = 3
 
 return ScannerCatalog

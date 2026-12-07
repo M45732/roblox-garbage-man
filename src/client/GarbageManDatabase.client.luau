@@ -235,7 +235,7 @@ local function drawRun()
 	line(string.format("  Anomalies contained ..... %d / %d  (%d%%)", t.Secured, t.Anomalies, rate), if rate >= 75 then GREEN else AMBER)
 	line(string.format("  False alarms ............ %d", t.False), if t.False > 0 then AMBER else GREEN)
 	line(string.format("  Compacted ............... %d  (broke out: %d)", t.Compacted, t.Escaped), if t.Compacted > 0 then RED else GREEN)
-	line(string.format("  Missed (blackout) ....... %d", t.Missed), if t.Missed > 0 then AMBER else GREEN)
+	line(string.format("  Missed (caught) ......... %d", t.Missed), if t.Missed > 0 then AMBER else GREEN)
 	line(string.format("  Nights at home .......... %d / %d countered, %s spent", t.Countered, t.Threats, money(t.Spent)))
 	line(" ")
 	line(string.format("  Earned .................. %s", money(t.Pay)))
@@ -244,6 +244,12 @@ local function drawRun()
 		line(string.format("  Compactor repair due .... %s", money(data.Repair)), RED)
 	end
 	line(string.format("  Garbage heap ............ %d bag%s", data.Heap or 0, if data.Heap == 1 then "" else "s"))
+	line(" ")
+	local strikes = data.Strikes or {}
+	line(string.format("  Warnings ................ %d / %d%s", #strikes, data.StrikesMax or 3, if data.GameOver then "  — CONTRACT TERMINATED" else ""), if #strikes > 0 then RED else GREEN)
+	for i, st in strikes do
+		line(string.format("    %d. day %d — %s", i, st.Day or 0, st.Reason or "?"), RED)
+	end
 end
 
 local function drawFiles()

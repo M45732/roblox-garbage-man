@@ -624,12 +624,12 @@ DayConfig.Days = {
 	[2] = {
 		Id = 2,
 		Title = "DAY 2 — SECOND ROUTE",
-		Hints = { "The supply counter is open.", "Each scanner reads one kind of wrong. One charge per night." },
+		Hints = { "The supply counter is open.", "Each scanner reads one kind of wrong. Three charges per night." },
 		Street = "Hollow Lane",
 		Bay = { Label = "BAY 3", Corrupt = "BAY 13" },
 		ShopOpen = true,
 		Stops = {
-			{ Find = "heavy_bag", Container = "curb", Number = "3", Corrupt = "13", Scene = "twins_far", Coach = "Scanners: pick one with 1-4, then click next to the bag. Each reads one kind of wrong, one charge per night for the whole crew." },
+			{ Find = "heavy_bag", Container = "curb", Number = "3", Corrupt = "13", Scene = "twins_far", Coach = "Scanners: pick one with 1-4, then face a bag and click. Each reads one kind of wrong, three charges per night for the whole crew." },
 			{ Kind = "playground", Find = "doubled_bag", Container = "bin", Number = "Playground" },
 			{ Find = "glowing_bag", Container = "curb", Number = "5", Corrupt = "13", Scene = "green" },
 			{ Find = "squeaky_bag", Container = "bin", Number = "7", Corrupt = "13", Scene = "blinds_lit" },
@@ -724,10 +724,13 @@ local Sounds = {
 	Click = "rbxassetid://9119730203", -- switch click (flashlight)
 	BagRustle = "rbxassetid://9120258581", -- trash movement, rummaging (carrying a bag)
 	BagClatter = "rbxassetid://9117855070", -- soft metallic clinking, like cans in a bag
+	-- Music (ProSoundEffects tonal beds, looped)
+	Music = "rbxassetid://9114228148", -- eerie metallic swirling tone, hollow: the night outside
+	ChaseMusic = "rbxassetid://9114226992", -- eerie metallic tone that builds: something follows you
 }
 
 -- Mixer: SoundGroup name -> volume. The client ducks Ambience while the engine runs.
-Sounds.Groups = { GM_Ambience = 0.7, GM_Effects = 1, GM_Truck = 0.8, GM_Houses = 0.9 }
+Sounds.Groups = { GM_Ambience = 0.7, GM_Effects = 1, GM_Truck = 0.8, GM_Houses = 0.9, GM_Music = 0.6 }
 
 -- Long clips are cut to a short window: [id] = { Start = seconds, Length = seconds }.
 Sounds.Trim = {
@@ -744,8 +747,8 @@ return Sounds
 ]==])
 put("shared", "ModuleScript", "ScannerCatalog", [==[
 -- ScannerCatalog: handheld testers sold at the depot supply counter.
--- Each one reads exactly one kind of anomaly (FindCatalog.Kind) and holds one
--- charge per night; the charge refills when the next day starts.
+-- Each one reads exactly one kind of anomaly (FindCatalog.Kind) and holds three
+-- charges per night; they refill when the next day starts.
 local ScannerCatalog = {}
 
 ScannerCatalog.Order = { "geiger", "ghost", "frequency", "scale" }
@@ -793,7 +796,7 @@ ScannerCatalog.Items = {
 	},
 }
 
-ScannerCatalog.ChargesPerDay = 1
+ScannerCatalog.ChargesPerDay = 3
 
 return ScannerCatalog
 ]==])
@@ -899,9 +902,12 @@ put("sss", "Script", "GameServer", [==[
 -- Co-op for up to Layout.MaxCrew (2) players: the first two players are the crew and
 -- share the truck, the wallet, the scanners and their charges. Anyone beyond that
 -- watches. Whoever lifts a pickup carries it and decides on it. Run memory only.
--- Outside the truck a fear meter climbs (dark, anomalies, alone); full = you freeze.
--- A partner can help you up; if nobody can, the crew blacks out: the day ends there,
--- everything decided so far counts, and you wake up at home.
+-- Outside the truck a fear meter climbs (dark, anomalies, alone); full = a breakdown.
+-- If something followed you home last night and was not countered, it now hunts you
+-- (escape into the cab or stay under a street lamp); otherwise you black out for a
+-- moment. Caught: jumpscare. A partner can revive you where you fell; if nobody can,
+-- the day ends: you wake up in the locked depot next to the truck (one warning).
+-- Three warnings and the company terminates the contract (game over).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -951,8 +957,22 @@ local FEAR_ALONE = 0.3 -- added per second when the partner is far away
 local FEAR_CAB = 6 -- drop per second while seated in the cab
 local FEAR_SAFE = 3 -- drop per second at the depot
 local LAMP_RADIUS = 18
-local REVIVE_WINDOW = 30 -- seconds a frozen crew member waits for help
+local REVIVE_WINDOW = 30 -- seconds a caught crew member waits for help
 local REVIVED_FEAR = 35
+-- Breakdown (fear full)
+local CHASE_SPEED = 13.5 -- studs/s; players walk 16
+local CHASE_SPAWN = 40 -- studs behind the player
+local CHASE_CATCH = 3.6
+local CHASE_SAFE_LIT = 20 -- seconds under a street lamp until it gives up
+local CHASE_MAX = 75 -- it gives up after this long in any case
+local CHASE_AFTER_FEAR = 50
+local BLACKOUT_SECONDS = 3
+local BLACKOUT_AFTER_FEAR = 60
+local WAKE_FEAR = 30
+-- Boarding: whoever gets in first starts the countdown for the others.
+local BOARD_COUNTDOWN = 10
+-- Warnings
+local STRIKES_MAX = 3
 -- Torch
 local BATTERY_DRAIN = 0.3 -- percent per second while on
 -- Runner bags
@@ -995,10 +1015,14 @@ local finds = {} -- [stop] = record from FindModels.Spawn
 local wallet = 0
 local owned = {} -- [scannerId] = true
 local charges = {} -- [scannerId] = charges left today
-local dayStart = { Wallet = 0, Owned = {}, Heap = { Stage = 0, Bags = 0 }, Load = nil :: any } -- restored by Replay
+local dayStart = { Wallet = 0, Owned = {}, Heap = { Stage = 0, Bags = 0 }, Load = nil :: any, Strikes = {} } -- restored by Replay
 local runLog = {} -- [day] = { Secured, Anomalies, Pay } of the last clock-out of that day
 local nightReveal = {} -- [day] = quarantine list of that day, shown as true forms overnight
 local escapedOn = {} -- [day] = variants of anomalies compacted that day (they break out)
+local hauntOn = {} -- [day] = home threats not countered the night before (they hunt that day)
+local strikes = {} -- warnings this run: { Day, Reason }
+local gameOver = nil -- { Reason, Day } once the third warning came
+local leaving = nil -- { At, Run } while the truck waits for the rest of the crew
 
 -- A broken-out compactor must be repaired the next morning before the route.
 -- The wallet may go below zero for it.
@@ -1217,6 +1241,12 @@ local function snapshot()
 		CarrierName = if mainCarrier() then mainCarrier().DisplayName else nil,
 		RepairDue = repairDue,
 		Shaken = shakenFor[state.Day] or 1,
+		Haunted = hauntOn[state.Day] ~= nil and #hauntOn[state.Day] > 0,
+		Strikes = strikes,
+		StrikesMax = STRIKES_MAX,
+		GameOver = if gameOver then { Reason = gameOver.Reason, Day = gameOver.Day, Run = runSummary() } else nil,
+		Leaving = if leaving then leaving.At else nil,
+		EndedEarly = state.EndedEarly == true,
 		Load = { Bags = load.Bags, Stuck = load.Stuck },
 		HeapBags = heap.Bags,
 		HeapStage = heap.Stage,
@@ -1282,12 +1312,13 @@ local function refreshPrompts()
 	local count = state:StopCount()
 	local decided = state.Decisions[i] ~= nil
 	local holding = next(carrying) ~= nil
-	world.CabPrompt.Enabled = not busy and not holding and not anyDown() and ((phase == "Depot" and repairDue <= 0) or (phase == "AtStop" and decided))
+	-- Each crew member gets in on their own; the first one starts the countdown.
+	world.CabPrompt.Enabled = not busy and not anyDown() and gameOver == nil and ((phase == "Depot" and repairDue <= 0) or (phase == "AtStop" and decided))
 	repairPrompt.Enabled = phase == "Depot" and repairDue > 0
 	unloadPrompt.Enabled = not busy and not holding and (phase == "Return" or phase == "Depot") and load.Bags > 0 and truckAtTip()
 	unloadPrompt.ObjectText = string.format("%d bag%s onto the heap", load.Bags, if load.Bags == 1 then "" else "s")
 	repairPrompt.ObjectText = string.format("Torn open overnight — $%d", repairDue)
-	world.CabPrompt.ActionText = if phase == "Depot" then "Start route" elseif i >= count then "Return to depot" else "Drive to next stop"
+	world.CabPrompt.ActionText = if phase == "Depot" then "Get in · start route" elseif i >= count then "Get in · return to depot" else "Get in · next stop"
 	local anyCarry = phase == "AtStop" and holding
 	world.HopperPrompt.Enabled = anyCarry
 	for _, pp in world.LockerPrompts do
@@ -1427,12 +1458,14 @@ local function dropCarried(who: Player)
 	if c.Kind == "main" then
 		if state:DropCarried(c.Stop) and finds[c.Stop] then
 			FindModels.ReturnToBase(finds[c.Stop])
+			finds[c.Stop].Model:SetAttribute("Carried", nil)
 		end
 	else
 		local ex = extras[c.Index]
 		if ex and not ex.Decision then
 			ex.Picked = false
 			FindModels.ReturnToBase(ex.Rec)
+			ex.Rec.Model:SetAttribute("Carried", nil)
 		end
 	end
 	refreshPrompts()
@@ -1463,6 +1496,7 @@ local function startCarry(player: Player, rec, entry: { [string]: any })
 			end
 		end)
 	end
+	rec.Model:SetAttribute("Carried", true) -- no scan outline while in someone's arms
 	if rec.Bag:GetAttribute("Active") ~= nil then
 		-- Beeper / emitter: the sound now comes from what is being carried.
 		rec.Bag:SetAttribute("Source", "the bag " .. player.DisplayName .. " is holding")
@@ -1625,28 +1659,52 @@ local Actions = {}
 local startHome -- defined with the night at home
 local standUp -- defined with the fear meter
 
-function Actions.Depart(player: Player)
-	if not isCrew(player) then
-		return rejected("Depart", "not in the crew")
+-- A warning from the company. The third one ends the run (the caller decides when the
+-- TERMINATED screen comes: right away, or after the night).
+local function addStrike(reason: string): boolean
+	if not state or gameOver then
+		return gameOver ~= nil
 	end
-	if busy then
-		return rejected("Depart", "busy")
+	table.insert(strikes, { Day = state.Day, Reason = reason })
+	if #strikes >= STRIKES_MAX then
+		gameOver = { Reason = reason, Day = state.Day }
 	end
-	if not near(player, world.CabDoor) then
-		return rejected("Depart", "too far from the cab")
+	fx("Strike", { Count = #strikes, Max = STRIKES_MAX, Reason = reason, Over = gameOver ~= nil })
+	broadcast()
+	return gameOver ~= nil
+end
+
+-- Game over now: the report screen becomes the TERMINATED screen.
+local function terminateNow()
+	if not state then
+		return
 	end
-	if next(carrying) ~= nil then
-		return rejected("Depart", "someone is still carrying a pickup")
+	leaving = nil
+	busy = false
+	state.Phase = "Complete"
+	refreshPrompts()
+	broadcast()
+	fx("Terminated", { Reason = gameOver and gameOver.Reason or "?" })
+end
+
+-- Is every crew member sitting in their seat?
+local function allAboard(): boolean
+	for k, p in crew do
+		local _, hum = rootOf(p)
+		local seat = truck.Seats[k] or truck.Seats[1]
+		if not hum or hum.SeatPart ~= seat then
+			return false
+		end
 	end
-	if anyDown() then
-		return rejected("Depart", "a crew member is frozen")
-	end
-	if state.Phase == "Depot" and repairDue > 0 then
-		return rejected("Depart", "the compactor needs repairing first")
-	end
+	return true
+end
+
+local function departNow()
+	leaving = nil
 	local fromStop = state.StopIndex
 	local ok, target = state:BeginDrive()
 	if not ok then
+		broadcast()
 		return rejected("Depart", target)
 	end
 	busy = true
@@ -1654,6 +1712,69 @@ function Actions.Depart(player: Player)
 	broadcast()
 	task.spawn(drive, fromStop, target, runId)
 	return true, target
+end
+
+-- The cab door: get in. Alone (or once everyone sits) the truck leaves right away;
+-- otherwise the others get BOARD_COUNTDOWN seconds to come, then they are fetched in.
+-- The same rule holds for the last ride home: the shift goes on once the truck is back.
+function Actions.Depart(player: Player)
+	if not isCrew(player) then
+		return rejected("Depart", "not in the crew")
+	end
+	if busy or gameOver then
+		return rejected("Depart", "busy")
+	end
+	if not near(player, world.CabDoor) then
+		return rejected("Depart", "too far from the cab")
+	end
+	if carrying[player] then
+		return rejected("Depart", "still carrying a pickup")
+	end
+	if anyDown() then
+		return rejected("Depart", "a crew member is down")
+	end
+	if state.Phase == "Depot" and repairDue > 0 then
+		return rejected("Depart", "the compactor needs repairing first")
+	end
+	local target, err = state:NextTarget()
+	if not target then
+		return rejected("Depart", err)
+	end
+	local _, hum = rootOf(player)
+	truck:Board(hum, crewIndex(player))
+	if #crew <= 1 or allAboard() then
+		return departNow()
+	end
+	if not leaving then
+		leaving = { At = workspace:GetServerTimeNow() + BOARD_COUNTDOWN, Run = runId }
+		fx("Leaving", { By = player.DisplayName, ById = player.UserId, Seconds = BOARD_COUNTDOWN })
+		broadcast()
+	end
+	return true, "waiting"
+end
+
+-- While the truck waits: leave once everyone sits or the time is up (a pickup in
+-- someone's arms is finished first); a crew member going down calls it off.
+local function leavingTick()
+	if not leaving then
+		return
+	end
+	if not state or leaving.Run ~= runId or busy or gameOver or (state.Phase ~= "Depot" and state.Phase ~= "AtStop") then
+		leaving = nil
+		broadcast()
+		return
+	end
+	if anyDown() then
+		leaving = nil
+		fx("LeavingCancelled", {})
+		broadcast()
+		return
+	end
+	if allAboard() then
+		departNow()
+	elseif workspace:GetServerTimeNow() >= leaving.At and next(carrying) == nil then
+		departNow()
+	end
 end
 
 function Actions.PickUp(player: Player, stop: number)
@@ -1875,6 +1996,8 @@ local function finishHome()
 	local shaken = math.min(HomeCatalog.ShakenMax, 1 + HomeCatalog.ShakenPerThreat * #unresolved)
 	if DayConfig.Days[state.Day + 1] then
 		shakenFor[state.Day + 1] = if #unresolved > 0 then shaken else nil
+		-- What was not countered comes back on the route tomorrow and hunts whoever breaks down.
+		hauntOn[state.Day + 1] = if #unresolved > 0 then table.clone(unresolved) else nil
 	end
 	result.Home = {
 		Threats = #home.Threats,
@@ -1905,6 +2028,9 @@ local function finishHome()
 				state.Phase = "Complete"
 				refreshPrompts()
 				broadcast()
+				if gameOver then
+					fx("Terminated", { Reason = gameOver.Reason })
+				end
 			end
 		end)
 	end)
@@ -1999,6 +2125,11 @@ local function finishDay(result, wakeHome: boolean)
 	settleExtras(result)
 	wallet += result.Pay.Total
 	result.Wallet = wallet
+	-- Two or more anomalies in the press in one shift: a warning.
+	if result.Compacted >= 2 then
+		addStrike(string.format("%d anomalies compacted on day %d", result.Compacted, state.Day))
+		result.Strike = "Warning: " .. result.Compacted .. " anomalies went into the press."
+	end
 	-- Report: the whole result (the night at home is added to it later), for the database.
 	runLog[state.Day] = { Secured = result.Secured, Anomalies = result.Anomalies, Pay = result.Pay.Total, Report = result }
 	result.Run = runSummary()
@@ -2096,8 +2227,9 @@ function Actions.ClockOut(player: Player)
 	return true, result
 end
 
--- Scan the active pickup with one of the crew's scanners. One charge per night, shared.
-function Actions.Scan(player: Player, scannerId: string)
+-- Scan a pickup with one of the crew's scanners: the bag the player faces (outlined on
+-- their screen), any undecided one in range. ChargesPerDay per night, shared by the crew.
+function Actions.Scan(player: Player, scannerId: string, aimed: Instance?)
 	if not isCrew(player) then
 		return rejected("Scan", "not in the crew")
 	end
@@ -2112,23 +2244,34 @@ function Actions.Scan(player: Player, scannerId: string)
 		FxEvent:FireClient(player, { Kind = "ScanEmpty", Scanner = scannerId })
 		return rejected("Scan", "battery empty")
 	end
-	if busy or state.Phase ~= "AtStop" then
+	if state.Phase ~= "AtStop" then
 		FxEvent:FireClient(player, { Kind = "ScanNothing", Scanner = scannerId })
 		return rejected("Scan", "no pickup here")
 	end
-	-- The stop's pickup, or an extra pickup, within range and not yet decided.
-	local stop = state.StopIndex
-	local rec = nil
-	local main = finds[stop]
-	if main and not state.Decisions[stop] and near(player, main.Bag, SCAN_RANGE) then
-		rec = main
+	-- Every undecided pickup in range (any house's bag, extras); the aimed one wins,
+	-- else the nearest.
+	local candidates = {}
+	for stop, r in finds do
+		if not state.Decisions[stop] and r.Bag.Parent and near(player, r.Bag, SCAN_RANGE) then
+			table.insert(candidates, r)
+		end
 	end
-	if not rec then
-		for _, ex in extras do
-			if not ex.Decision and ex.Rec.Bag.Parent and near(player, ex.Rec.Bag, SCAN_RANGE) then
-				rec = ex.Rec
-				break
-			end
+	for _, ex in extras do
+		if not ex.Decision and ex.Rec.Bag.Parent and near(player, ex.Rec.Bag, SCAN_RANGE) then
+			table.insert(candidates, ex.Rec)
+		end
+	end
+	local rec = nil
+	local root = rootOf(player)
+	local best = math.huge
+	for _, r in candidates do
+		if aimed ~= nil and (r.Model == aimed or r.Bag == aimed) then
+			rec = r
+			break
+		end
+		local d = if root then (r.Bag.Position - root.Position).Magnitude else 0
+		if d < best then
+			best, rec = d, r
 		end
 	end
 	if not rec then
@@ -2139,7 +2282,7 @@ function Actions.Scan(player: Player, scannerId: string)
 	syncAllTools()
 	local positive = rec.Entry.Kind == item.Detects
 	-- Both crew members see the reading; the scanning player's name goes along.
-	fx("Scan", { Scanner = scannerId, Positive = positive, Part = rec.Bag, By = player.DisplayName, ById = player.UserId })
+	fx("Scan", { Scanner = scannerId, Positive = positive, Part = rec.Bag, By = player.DisplayName, ById = player.UserId, Left = charges[scannerId] })
 	broadcast()
 	return true, positive
 end
@@ -2200,15 +2343,22 @@ function Actions.Repair(player: Player)
 		return rejected("Repair", "too far from the compactor")
 	end
 	local cost = repairDue
-	wallet -= cost
+	-- Short of money: the company pays, and writes it down as a warning.
+	local covered = wallet < cost
+	if not covered then
+		wallet -= cost
+	end
 	repairDue = 0
 	local damage = world.Runtime:FindFirstChild("Breakout")
 	if damage then
 		damage:Destroy()
 	end
-	fx("Repaired", { Cost = cost, By = player.DisplayName, Part = world.Hopper, Wallet = wallet })
+	fx("Repaired", { Cost = if covered then 0 else cost, Covered = covered, By = player.DisplayName, Part = world.Hopper, Wallet = wallet })
 	refreshPrompts()
 	broadcast()
+	if covered and addStrike(string.format("Company paid the $%d repair", cost)) then
+		terminateNow()
+	end
 	return true
 end
 
@@ -2463,6 +2613,9 @@ end
 
 function standUp(player: Player)
 	player:SetAttribute("GM_Down", false)
+	if player.Character then
+		player.Character:SetAttribute("GM_Lying", nil)
+	end
 	local root, hum = rootOf(player)
 	if hum then
 		hum.WalkSpeed = NORMAL_WALKSPEED
@@ -2475,32 +2628,60 @@ function standUp(player: Player)
 	end
 end
 
--- The crew could not hold out: the day ends at this stop. Whatever was decided counts;
--- after the night everyone wakes up at home.
+local endChase -- defined with the chase
+
+-- Nobody is left standing: the day ends at this stop (a warning). Whatever was decided
+-- counts, the rest is missed. Everyone wakes up in the locked depot next to the truck
+-- and clocks out from there. On the third warning the run ends right here.
 local function dayOver()
 	if not state or state.Phase ~= "AtStop" then
 		return
 	end
+	leaving = nil
 	for _, p in crew do
+		endChase(p, "over")
 		dropCarried(p)
-		standUp(p)
 		setTorch(p, false)
 	end
-	local ok, result = state:EndEarly()
-	if not ok then
+	local over = addStrike(string.format("Caught on the route, day %d", state.Day))
+	fx("Blackout", { Wake = not over })
+	if over then
+		local ok, result = state:EndEarly()
+		if ok then
+			settleExtras(result)
+			wallet += result.Pay.Total
+			result.Wallet = wallet
+			runLog[state.Day] = { Secured = result.Secured, Anomalies = result.Anomalies, Pay = result.Pay.Total, Report = result }
+		end
+		task.delay(1.5, terminateNow)
 		return
 	end
-	fx("Blackout", {})
-	finishDay(result, true)
-	-- Out of sight during the fade: everyone back to the depot for the morning.
-	task.delay(1.2, function()
-		for k, p in crew do
-			local char = p.Character
-			if char then
-				char:PivotTo(Layout.PlayerStarts[k] or Layout.PlayerStart)
-			end
-			setFear(p, 0)
+	-- TourState: the route is over; clocking out settles it with the rest "Missed".
+	state.EndedEarly = true
+	state.Phase = "Return"
+	state.Target = nil
+	busy = true
+	refreshPrompts()
+	broadcast()
+	local myRun = runId
+	task.delay(1.4, function()
+		if runId ~= myRun or not state then
+			return
 		end
+		truck:Reset()
+		truck:SetEngine(false)
+		truck:PivotTo(truckRestCF())
+		onArriveDepot()
+		for k, p in crew do
+			standUp(p)
+			setWalkSpeed(p, NORMAL_WALKSPEED)
+			setFear(p, WAKE_FEAR)
+			placeAt(p, exitCFrame(k))
+		end
+		busy = false
+		refreshPrompts()
+		broadcast()
+		fx("WakeDepot", {})
 	end)
 end
 
@@ -2523,8 +2704,8 @@ function Actions.Revive(helper: Player, target: Player)
 	return true
 end
 
--- Fear is full: frozen in place. A partner can help (hold E); if nobody is left standing,
--- or nobody comes within REVIVE_WINDOW seconds, the crew blacks out.
+-- Caught: down where it got you. A partner can revive you (hold E); if nobody is left
+-- standing, or nobody comes within REVIVE_WINDOW seconds, the day is over.
 local function goDown(player: Player)
 	if isDown(player) or not state or state.Phase ~= "AtStop" then
 		return
@@ -2532,6 +2713,9 @@ local function goDown(player: Player)
 	dropCarried(player)
 	setTorch(player, false)
 	player:SetAttribute("GM_Down", true)
+	if player.Character then
+		player.Character:SetAttribute("GM_Lying", true) -- its own client lays the character down
+	end
 	local root, hum = rootOf(player)
 	if hum then
 		hum:SetAttribute("GM_Jump", hum.JumpHeight)
@@ -2558,8 +2742,8 @@ local function goDown(player: Player)
 		if root then
 			local pp = Instance.new("ProximityPrompt")
 			pp.Name = "HelpUpPrompt"
-			pp.ActionText = "Help up"
-			pp.ObjectText = player.DisplayName .. " froze"
+			pp.ActionText = "Revive"
+			pp.ObjectText = player.DisplayName .. " is down"
 			pp.HoldDuration = 1.5
 			pp.MaxActivationDistance = 9
 			pp.RequiresLineOfSight = false
@@ -2604,6 +2788,199 @@ local function nearAnomaly(pos: Vector3): boolean
 	return false
 end
 
+---------------------------------------------------------------- breakdown: hunted or a blackout
+-- Fear full at a stop. If a threat from home was not countered last night, its true form
+-- appears CHASE_SPAWN studs behind you and walks you down (a little slower than you,
+-- straight through fences and houses). Safe: in the cab, or CHASE_SAFE_LIT seconds
+-- under a street lamp (it waits at the edge of the light). Otherwise a short blackout.
+local chases = {} -- [player] = { Model, Off, Pos, Dir, Lit, T0, Run, Variant, Name }
+local blackedOut = {} -- [player] = true while the screen is black
+
+local function groundUnder(root: BasePart, hum: Humanoid): number
+	return root.Position.Y - hum.HipHeight - root.Size.Y / 2
+end
+
+local function litByLamp(pos: Vector3): Vector3?
+	for _, lp in lampPositions do
+		if (Vector3.new(lp.X, pos.Y, lp.Z) - pos).Magnitude < LAMP_RADIUS then
+			return lp
+		end
+	end
+	return nil
+end
+
+endChase = function(player: Player, why: string)
+	local ch = chases[player]
+	if not ch then
+		return
+	end
+	chases[player] = nil
+	player:SetAttribute("GM_Chased", nil)
+	local m = ch.Model
+	if m.Parent and why ~= "caught" then
+		for _, d in m:GetDescendants() do
+			if d:IsA("BasePart") then
+				TweenService:Create(d, TweenInfo.new(0.8), { Transparency = 1 }):Play()
+			elseif d:IsA("Light") or d:IsA("ParticleEmitter") then
+				d.Enabled = false
+			end
+		end
+		Debris:AddItem(m, 1)
+	end
+	if why == "cab" or why == "light" or why == "tired" then
+		setFear(player, math.min(player:GetAttribute("GM_Fear") or 0, CHASE_AFTER_FEAR))
+		FxEvent:FireClient(player, { Kind = "ChaseEnd", Why = why, Name = ch.Name })
+	end
+end
+
+local function startChase(player: Player, variant: string)
+	local root, hum = rootOf(player)
+	if not root or not hum then
+		return
+	end
+	dropCarried(player)
+	local f = world.Runtime:FindFirstChild("Chasers")
+	if not f then
+		f = Instance.new("Folder")
+		f.Name = "Chasers"
+		f.Parent = world.Runtime
+	end
+	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	look = if look.Magnitude > 0.01 then look.Unit else Vector3.zAxis
+	local feet = Vector3.new(root.Position.X, groundUnder(root, hum), root.Position.Z)
+	local pos = feet - look * CHASE_SPAWN
+	local base = CFrame.lookAt(pos, pos + look)
+	local m = FindModels.TrueForm(variant, base, f)
+	m.Name = "Chaser_" .. player.UserId
+	CollectionService:RemoveTag(m, "GM_Float") -- the client would pin it to its spawn spot
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+		end
+	end
+	local threat = HomeCatalog.Threats[variant]
+	local name = if threat then threat.Name else FindModels.TrueFormName(variant)
+	chases[player] = {
+		Model = m,
+		Off = base:ToObjectSpace(m:GetPivot()),
+		Pos = pos,
+		Dir = look,
+		Lit = 0,
+		T0 = os.clock(),
+		Run = runId,
+		Variant = variant,
+		Name = name,
+	}
+	player:SetAttribute("GM_Chased", true)
+	FxEvent:FireClient(player, { Kind = "ChaseStart", Name = name, Model = m })
+	for _, other in crew do
+		if other ~= player then
+			FxEvent:FireClient(other, { Kind = "PartnerChased", Who = player.DisplayName, Name = name })
+		end
+	end
+end
+
+local function blackout(player: Player)
+	blackedOut[player] = true
+	dropCarried(player)
+	setWalkSpeed(player, 0)
+	FxEvent:FireClient(player, { Kind = "Breakdown", Seconds = BLACKOUT_SECONDS })
+	for _, other in crew do
+		if other ~= player then
+			FxEvent:FireClient(other, { Kind = "PartnerBlackout", Who = player.DisplayName })
+		end
+	end
+	local myRun = runId
+	task.delay(BLACKOUT_SECONDS, function()
+		blackedOut[player] = nil
+		if runId == myRun and not isDown(player) then
+			setWalkSpeed(player, NORMAL_WALKSPEED)
+			setFear(player, BLACKOUT_AFTER_FEAR)
+		end
+	end)
+end
+
+local function breakdown(player: Player)
+	if chases[player] or blackedOut[player] or isDown(player) or not state or state.Phase ~= "AtStop" then
+		return
+	end
+	local haunts = hauntOn[state.Day]
+	if haunts and #haunts > 0 then
+		local k = crewIndex(player) or 1
+		startChase(player, haunts[(k - 1) % #haunts + 1])
+	else
+		blackout(player)
+	end
+end
+
+local function caught(player: Player)
+	local ch = chases[player]
+	endChase(player, "caught")
+	FxEvent:FireClient(player, { Kind = "Caught", Name = ch and ch.Name or "?", Model = ch and ch.Model })
+	for _, other in crew do
+		if other ~= player then
+			FxEvent:FireClient(other, { Kind = "PartnerCaught", Who = player.DisplayName, Name = ch and ch.Name or "it" })
+		end
+	end
+	if ch then
+		Debris:AddItem(ch.Model, 1.8)
+	end
+	goDown(player)
+end
+
+-- Every frame: move each hunter toward its target.
+RunService.Heartbeat:Connect(function(dt)
+	if next(chases) == nil then
+		return
+	end
+	for p, ch in chases do
+		local root, hum = rootOf(p)
+		if not root or not hum or not state or state.Phase ~= "AtStop" or ch.Run ~= runId or not ch.Model.Parent then
+			endChase(p, "gone")
+			continue
+		end
+		if hum.SeatPart then
+			endChase(p, "cab")
+			continue
+		end
+		if os.clock() - ch.T0 > CHASE_MAX then
+			endChase(p, "tired")
+			continue
+		end
+		local pos = root.Position
+		local groundY = groundUnder(root, hum)
+		local lamp = litByLamp(pos)
+		local target = Vector3.new(pos.X, groundY, pos.Z)
+		if lamp then
+			ch.Lit += dt
+			if ch.Lit >= CHASE_SAFE_LIT then
+				endChase(p, "light")
+				continue
+			end
+			-- It will not step into the light: it waits at the edge, on its own side.
+			local away = Vector3.new(ch.Pos.X - lamp.X, 0, ch.Pos.Z - lamp.Z)
+			away = if away.Magnitude > 0.1 then away.Unit else Vector3.xAxis
+			target = Vector3.new(lamp.X, groundY, lamp.Z) + away * (LAMP_RADIUS + 3)
+		else
+			ch.Lit = 0
+		end
+		local flat = Vector3.new(target.X - ch.Pos.X, 0, target.Z - ch.Pos.Z)
+		local dir = if flat.Magnitude > 0.05 then flat.Unit else ch.Dir
+		ch.Dir = dir
+		local step = math.min(flat.Magnitude, CHASE_SPEED * dt)
+		ch.Pos = Vector3.new(ch.Pos.X, groundY, ch.Pos.Z) + dir * step
+		local toPlayer = Vector3.new(pos.X - ch.Pos.X, 0, pos.Z - ch.Pos.Z)
+		local face = if toPlayer.Magnitude > 0.05 then toPlayer.Unit else dir
+		ch.Model:PivotTo(CFrame.lookAt(ch.Pos, ch.Pos + face) * ch.Off)
+		if not lamp and toPlayer.Magnitude < CHASE_CATCH then
+			caught(p)
+		end
+	end
+end)
+
 local function fearTick(dt: number)
 	if not state then
 		return
@@ -2621,7 +2998,7 @@ local function fearTick(dt: number)
 		end
 		p:SetAttribute("GM_Battery", math.floor(battery[p] or 0))
 		local fear = p:GetAttribute("GM_Fear") or 0
-		if root and hum and not isDown(p) then
+		if root and hum and not isDown(p) and not chases[p] and not blackedOut[p] then
 			local seated = hum.SeatPart ~= nil
 			if state.Phase ~= "AtStop" and state.Phase ~= "Driving" then
 				fear -= FEAR_SAFE * dt
@@ -2669,7 +3046,7 @@ local function fearTick(dt: number)
 			fear = math.clamp(fear, 0, 100)
 			setFear(p, fear)
 			if fear >= 100 then
-				goDown(p)
+				breakdown(p)
 			end
 		end
 	end
@@ -2808,6 +3185,7 @@ RunService.Heartbeat:Connect(function(dt)
 		local step = tickAcc
 		tickAcc = 0
 		fearTick(step)
+		leavingTick()
 		runnerTick()
 		wakeNearbyFinds()
 		skyTick()
@@ -2836,6 +3214,11 @@ local function newRun()
 	runId += 1
 	local myRun = runId
 	busy = false
+	leaving = nil
+	for p in chases do
+		endChase(p, "reset")
+	end
+	table.clear(blackedOut)
 	for p, c in carrying do
 		if c.Conn then
 			c.Conn:Disconnect()
@@ -2873,6 +3256,7 @@ local function newRun()
 			Actions.PickUp(p, i)
 		end)
 		finds[i] = rec
+		CollectionService:AddTag(rec.Model, "GM_Scannable") -- outlined while a scanner is out
 	end
 	-- Extra pickups on foot for this day.
 	for k, exCfg in dayCfg.Extras or {} do
@@ -2883,6 +3267,7 @@ local function newRun()
 			rec.Shadow = nil
 		end
 		rec.Prompt.ObjectText = (if exCfg.Stuck then "Jammed bin lid" elseif exCfg.Fragile then "Soggy bag — don't jump" else "Extra pickup")
+		CollectionService:AddTag(rec.Model, "GM_Scannable")
 		rec.Prompt.Triggered:Connect(function(p)
 			Actions.PickUpExtra(p, k)
 		end)
@@ -2926,6 +3311,7 @@ local function startDay(dayNumber: number)
 		Owned = table.clone(owned),
 		Heap = table.clone(heap),
 		Load = { Bags = load.Bags, Kinds = table.clone(load.Kinds), Stuck = 0 },
+		Strikes = table.clone(strikes),
 	}
 	table.clear(charges)
 	for id in owned do
@@ -2945,8 +3331,12 @@ function Actions.Replay(player: Player)
 	if state.Phase ~= "Complete" then
 		return rejected("Replay", "phase")
 	end
-	-- Same day again, as it began: money and scanners from that morning.
+	if gameOver then
+		return rejected("Replay", "terminated")
+	end
+	-- Same day again, as it began: money, scanners and warnings from that morning.
 	wallet = dayStart.Wallet
+	strikes = table.clone(dayStart.Strikes or {})
 	owned = table.clone(dayStart.Owned)
 	-- The heap and the load go back to how they were that morning.
 	heap = table.clone(dayStart.Heap)
@@ -2963,7 +3353,7 @@ function Actions.Continue(player: Player)
 	if state.Phase ~= "Complete" then
 		return rejected("Continue", "phase")
 	end
-	if not DayConfig.Days[currentDay + 1] then
+	if not DayConfig.Days[currentDay + 1] or gameOver then
 		return rejected("Continue", "no next day")
 	end
 	startDay(currentDay + 1)
@@ -2983,6 +3373,9 @@ function Actions.NewGame(player: Player)
 	table.clear(nightReveal)
 	table.clear(escapedOn)
 	table.clear(shakenFor)
+	table.clear(hauntOn)
+	strikes = {}
+	gameOver = nil
 	heap = { Stage = 0, Bags = 0 }
 	load = { Bags = 0, Kinds = {}, Stuck = 0 }
 	startDay(1)
@@ -3155,6 +3548,9 @@ local function databaseData()
 		Heap = heap.Bags,
 		Wallet = wallet,
 		Repair = repairDue,
+		Strikes = strikes,
+		StrikesMax = STRIKES_MAX,
+		GameOver = gameOver,
 	}
 end
 
@@ -3190,7 +3586,12 @@ RequestEvent.OnServerEvent:Connect(function(player, what, arg)
 	elseif what == "Buy" then
 		Actions.Buy(player, arg)
 	elseif what == "Scan" then
-		Actions.Scan(player, arg)
+		-- arg: the scanner id, or { Id = scanner id, Bag = the outlined bag model }
+		if typeof(arg) == "table" then
+			Actions.Scan(player, arg.Id, arg.Bag)
+		else
+			Actions.Scan(player, arg)
+		end
 	elseif what == "Torch" then
 		Actions.Torch(player)
 	elseif what == "Sleep" then
@@ -3352,6 +3753,11 @@ Players.PlayerRemoving:Connect(function(player)
 		table.clear(runLog)
 		table.clear(nightReveal)
 		table.clear(escapedOn)
+		table.clear(shakenFor)
+		table.clear(hauntOn)
+		strikes = {}
+		gameOver = nil
+		leaving = nil
 		return
 	end
 	broadcast()
@@ -3495,6 +3901,35 @@ if IS_STUDIO then
 				setFear(p, tonumber(args[1]) or 0)
 			end
 			return p:GetAttribute("GM_Fear"), p:GetAttribute("GM_Down"), p:GetAttribute("GM_Battery")
+		elseif cmd == "breakdown" then
+			-- `breakdown shadow` = hunted by that threat; `breakdown` alone = as the day has it;
+			-- `breakdown none` = no haunt (blackout).
+			if args[1] == "none" then
+				hauntOn[state.Day] = nil
+			elseif args[1] then
+				hauntOn[state.Day] = { args[1] }
+			end
+			local p = actor()
+			setFear(p, 100)
+			breakdown(p)
+			local ch = chases[p]
+			return if ch then "chase " .. ch.Name elseif blackedOut[p] then "blackout" else "nothing"
+		elseif cmd == "chase" then
+			local p = actor()
+			local ch = chases[p]
+			local root = rootOf(p)
+			if not ch or not root then
+				return "none", p:GetAttribute("GM_Down")
+			end
+			return string.format("dist %.1f lit %.1f", (ch.Pos - root.Position).Magnitude, ch.Lit)
+		elseif cmd == "strike" then
+			if args[1] then
+				local over = addStrike(args[1])
+				if over and args[2] == "now" then
+					terminateNow()
+				end
+			end
+			return HttpService:JSONEncode({ Strikes = strikes, GameOver = gameOver })
 		elseif cmd == "extras" then
 			local out = {}
 			for k, ex in extras do
@@ -3776,7 +4211,7 @@ local P = Layout.P
 
 local WorldBuilder = {}
 local WORLD_NAME = "GarbageManWorld"
-local BUILD_VERSION = 25
+local BUILD_VERSION = 26
 
 local C = {
 	Asphalt = Color3.fromRGB(34, 34, 37),
@@ -3789,7 +4224,8 @@ local C = {
 	Dark = Color3.fromRGB(18, 18, 20),
 	Lamp = Color3.fromRGB(255, 196, 130),
 	Truck = Color3.fromRGB(236, 234, 226), -- white cab
-	TruckRed = Color3.fromRGB(186, 30, 30), -- lower cab panels, stripes
+	TruckRed = Color3.fromRGB(186, 30, 30), -- depot gate
+	TruckAccent = Color3.fromRGB(240, 186, 24), -- truck: lower cab panels, stripes, lettering
 	TruckBox = Color3.fromRGB(232, 232, 226), -- white box
 	Hazard = Color3.fromRGB(220, 178, 40),
 }
@@ -4942,7 +5378,7 @@ local function buildStreet(root, day)
 end
 
 ---------------------------------------------------------------- truck
--- Side livery of the truck box: two red stripes, the company logo and the lettering.
+-- Side livery of the truck box: two yellow stripes, the company logo and the lettering.
 -- Drawn as one SurfaceGui per side.
 local function livery(box: BasePart, face: Enum.NormalId, frontIsLeft: boolean)
 	local gui = Instance.new("SurfaceGui")
@@ -4965,8 +5401,8 @@ local function livery(box: BasePart, face: Enum.NormalId, frontIsLeft: boolean)
 		return f
 	end
 	-- Stripes along the whole side
-	frame(gui, { Position = UDim2.fromScale(0, 0.72), Size = UDim2.fromScale(1, 0.09), BackgroundColor3 = C.TruckRed })
-	frame(gui, { Position = UDim2.fromScale(0, 0.84), Size = UDim2.fromScale(1, 0.03), BackgroundColor3 = C.TruckRed })
+	frame(gui, { Position = UDim2.fromScale(0, 0.72), Size = UDim2.fromScale(1, 0.09), BackgroundColor3 = C.TruckAccent })
+	frame(gui, { Position = UDim2.fromScale(0, 0.84), Size = UDim2.fromScale(1, 0.03), BackgroundColor3 = C.TruckAccent })
 	-- Company logo near the front end
 	busterLogo(gui, UDim2.new(x(0.015, 0.3), UDim.new(0.02, 0)), UDim2.fromScale(0.3, 0.68))
 	-- Lettering
@@ -4984,7 +5420,7 @@ local function livery(box: BasePart, face: Enum.NormalId, frontIsLeft: boolean)
 		t.Parent = gui
 		return t
 	end
-	line(COMPANY[1], 0.08, 0.24, Enum.Font.GothamBlack, C.TruckRed)
+	line(COMPANY[1], 0.08, 0.24, Enum.Font.GothamBlack, C.TruckAccent).TextStrokeTransparency = 0
 	line(COMPANY[2], 0.31, 0.2, Enum.Font.GothamBlack, Color3.fromRGB(30, 30, 32)).TextStrokeTransparency = 1
 	line(TAGLINE, 0.53, 0.09, Enum.Font.GothamBold, Color3.fromRGB(60, 60, 64)).TextStrokeTransparency = 1
 	gui.Parent = box
@@ -5012,7 +5448,7 @@ local function buildTruck(root)
 	part(m, "CabFront", Vector3.new(7.6, 2.6, 0.3), L(0, 3.6, -10.85), C.Truck, cabNo)
 	part(m, "CabBack", Vector3.new(7.6, 5.5, 0.3), L(0, 5.45, -5.65), C.Truck, cabNo)
 	for _, x in { -3.65, 3.65 } do
-		part(m, "CabSide", Vector3.new(0.3, 2.6, 4.9), L(x, 3.6, -8.25), C.TruckRed, cabNo)
+		part(m, "CabSide", Vector3.new(0.3, 2.6, 4.9), L(x, 3.6, -8.25), C.TruckAccent, cabNo)
 		part(m, "CabPillar", Vector3.new(0.3, 3.3, 0.4), L(x, 6.55, -10.8), C.Truck, cabNo)
 		part(m, "SideWindow", Vector3.new(0.12, 3.3, 4.6), L(x, 6.55, -8.25), glassColor, glass)
 	end
@@ -5053,7 +5489,8 @@ local function buildTruck(root)
 		unit.Text = UNIT
 		unit.TextScaled = true
 		unit.Font = Enum.Font.GothamBlack
-		unit.TextColor3 = C.TruckRed
+		unit.TextColor3 = C.TruckAccent
+		unit.TextStrokeTransparency = 0
 		unit.Parent = gui
 		gui.Parent = door
 	end
@@ -5073,35 +5510,37 @@ local function buildTruck(root)
 		return p
 	end
 	for _, x in { -2.8, 2.8 } do
-		lamp("Headlight", Vector3.new(1.2, 0.8, 0.1), L(x, 3, -11.06), Color3.fromRGB(255, 240, 200), "SpotLight", {
+		local headlight = lamp("Headlight", Vector3.new(1.2, 0.8, 0.1), L(x, 3, -11.06), Color3.fromRGB(255, 246, 225), "SpotLight", {
 			Face = Enum.NormalId.Front,
-			Range = 45,
-			Angle = 70,
-			Brightness = 3,
-			Color = Color3.fromRGB(255, 240, 210),
+			Range = 70,
+			Angle = 80,
+			Brightness = 6,
+			Color = Color3.fromRGB(255, 244, 220),
 		})
+		-- Low beam: a soft pool of light on the road right in front of the truck.
+		light(headlight, "PointLight", { Range = 16, Brightness = 1.4, Color = Color3.fromRGB(255, 236, 200), Shadows = false })
 		lamp("Taillight", Vector3.new(0.8, 0.8, 0.1), L(x * 1.2, 3.2, 11.14), Color3.fromRGB(220, 30, 30), "PointLight", {
 			Range = 8,
 			Brightness = 1,
 			Color = Color3.fromRGB(255, 40, 40),
 		})
 	end
-	-- Red-white light bar on the cab roof; the client alternates it while the engine runs.
+	-- Yellow-white light bar on the cab roof; the client alternates it while the engine runs.
 	part(m, "LightBarBase", Vector3.new(6.6, 0.3, 1.2), L(0, 8.75, -9.3), Color3.fromRGB(30, 30, 32), cabNo)
 	for k, x in { -2.4, -0.8, 0.8, 2.4 } do
-		local red = k == 1 or k == 4
-		local c = if red then Color3.fromRGB(230, 30, 30) else Color3.fromRGB(240, 240, 255)
-		local seg = lamp("LightBar", Vector3.new(1.4, 0.45, 0.95), L(x, 9.12, -9.3), c, if red then "PointLight" else nil, {
-			Range = 16,
-			Brightness = 1.2,
-			Color = Color3.fromRGB(255, 40, 40),
+		local amber = k == 1 or k == 4
+		local c = if amber then Color3.fromRGB(255, 190, 20) else Color3.fromRGB(240, 240, 255)
+		local seg = lamp("LightBar", Vector3.new(1.4, 0.45, 0.95), L(x, 9.12, -9.3), c, "PointLight", {
+			Range = if amber then 22 else 16,
+			Brightness = if amber then 1.8 else 1.2,
+			Color = if amber then Color3.fromRGB(255, 180, 30) else Color3.fromRGB(235, 240, 255),
 		})
 		seg:SetAttribute("Phase", k % 2)
 	end
-	lamp("Beacon", Vector3.new(1, 0.5, 1), L(0, 9.15, 8.3), Color3.fromRGB(255, 150, 30), "PointLight", {
-		Range = 14,
-		Brightness = 1,
-		Color = Color3.fromRGB(255, 150, 30),
+	lamp("Beacon", Vector3.new(1, 0.5, 1), L(0, 9.15, 8.3), Color3.fromRGB(255, 190, 20), "PointLight", {
+		Range = 20,
+		Brightness = 1.4,
+		Color = Color3.fromRGB(255, 180, 30),
 	})
 	-- Roof rack with the gear of a paranormal clean-up crew (no collision, no shadows).
 	local gear = { CanCollide = false, CastShadow = false }
@@ -5120,7 +5559,7 @@ local function buildTruck(root)
 		part(m, "CylinderBand", Vector3.new(0.25, 1.15, 1.15), L(-1.8, rackY + 0.6, z) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(25, 25, 25), { CanCollide = false, CastShadow = false, Shape = Enum.PartType.Cylinder })
 	end
 	part(m, "HoseReel", Vector3.new(0.6, 2.2, 2.2), L(1.7, rackY + 0.35, 1.6) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(28, 28, 30), { CanCollide = false, CastShadow = false, Shape = Enum.PartType.Cylinder })
-	part(m, "Toolbox", Vector3.new(1.6, 0.9, 1.1), L(1.8, rackY + 0.45, -3), C.TruckRed, gear)
+	part(m, "Toolbox", Vector3.new(1.6, 0.9, 1.1), L(1.8, rackY + 0.45, -3), C.TruckAccent, gear)
 	local pod = part(m, "ScannerPod", Vector3.new(1.4, 0.9, 1.6), L(-1.9, rackY + 0.45, 3.6), Color3.fromRGB(50, 54, 58), gear)
 	part(m, "ScannerPodScreen", Vector3.new(1.0, 0.5, 0.05), pod.CFrame * CFrame.new(0, 0.1, -0.82), Color3.fromRGB(120, 255, 140), { CanCollide = false, CastShadow = false, Material = Enum.Material.Neon })
 	part(m, "DishPost", Vector3.new(0.3, 1.4, 0.3), L(1.6, rackY + 0.7, 6), Color3.fromRGB(60, 60, 64), gear)
@@ -7884,7 +8323,8 @@ maxText(stopLabel, 20)
 local walletLabel = text(gui, "Wallet", {
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -16, 0, 96),
-	Size = UDim2.new(0, 230, 0, 24),
+	Size = UDim2.new(0, 330, 0, 24),
+	RichText = true,
 	Font = Enum.Font.GothamBold,
 	TextXAlignment = Enum.TextXAlignment.Right,
 	TextColor3 = Color3.fromRGB(150, 220, 150),
@@ -7983,6 +8423,30 @@ local frozenText = text(gui, "Frozen", {
 	ZIndex = 45,
 })
 maxText(frozenText, 34)
+
+-- "TRUCK LEAVES IN 7": the countdown after a crew member got in.
+local leavingText = text(gui, "Leaving", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 96),
+	Size = UDim2.new(0.6, 0, 0, 34),
+	Font = Enum.Font.GothamBlack,
+	TextColor3 = Color3.fromRGB(255, 200, 60),
+	Visible = false,
+	ZIndex = 44,
+})
+maxText(leavingText, 28)
+
+-- Something hunts you: a pulsing red edge and a big word.
+local chaseText = text(gui, "Chase", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.3),
+	Size = UDim2.fromScale(0.7, 0.07),
+	Font = Enum.Font.GothamBlack,
+	TextColor3 = Color3.fromRGB(255, 70, 60),
+	Visible = false,
+	ZIndex = 45,
+})
+maxText(chaseText, 30)
 
 local function blink(hold: number?)
 	TweenService:Create(fade, TweenInfo.new(0.18), { BackgroundTransparency = 0 }):Play()
@@ -8346,7 +8810,10 @@ end
 
 local function objectiveFor(s): string?
 	if s.Phase == "Depot" and (s.Shaken or 1) > 1 and (s.RepairDue or 0) <= 0 and not s.ShopOpen then
-		return string.format("You slept badly: your nerves fray faster today (x%.2g). Board the truck at the cab door.", s.Shaken)
+		return string.format("You slept badly (nerves x%.2g). What you didn't stop at home is out there tonight: if your nerves break, it comes for you. Run to the cab or a street lamp. Board at the cab door.", s.Shaken)
+	end
+	if s.Phase == "Return" and s.EndedEarly then
+		return "You wake up in the locked depot, next to the truck. Nobody knows how you got here. Clock out at the time clock."
 	end
 	if s.Phase == "Depot" then
 		if (s.RepairDue or 0) > 0 then
@@ -8398,7 +8865,57 @@ local VERDICTS = {
 }
 
 local reportToken = 0
+-- Third warning: the company ends the contract. The run in numbers, the warnings, and
+-- only "New run" left.
+local function fillGameOver(s)
+	local g = s.GameOver
+	local run = g.Run or { Days = 0, Secured = 0, Anomalies = 0, Pay = 0 }
+	reportTitle.Text = "TERMINATED"
+	reportSub.Text = "Bag Busters regrets to inform you that your contract has ended."
+	for _, c in rowsFrame:GetChildren() do
+		if c:IsA("TextLabel") then
+			c:Destroy()
+		end
+	end
+	local list = s.Strikes or {}
+	rowsFrame.Size = UDim2.new(1, 0, 0, #list * 28)
+	reportToken += 1
+	for i, st in list do
+		local t = text(rowsFrame, "Row" .. i, {
+			LayoutOrder = i,
+			Size = UDim2.new(1, 0, 0, 24),
+			RichText = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Text = string.format('<font color="#ff7a5a"><b>WARNING %d</b></font> · Day %d — %s', i, st.Day or 0, st.Reason or "?"),
+		})
+		maxText(t, 15)
+	end
+	summary.Text = string.format(
+		"Days worked: %d     Anomalies secured: %d / %d     Earned: $%d",
+		run.Days,
+		run.Secured,
+		run.Anomalies,
+		run.Pay
+	)
+	payText.Text = "Final wallet: " .. money(s.Wallet)
+	noteText.Visible = true
+	noteText.Text = "The incident database keeps every pickup of this run until you start a new one."
+	continueButton.Visible = false
+	replayButton.Visible = false
+	newGameButton.Visible = true
+	newGameButton.Text = "New run from Day 1"
+	for _, b in { continueButton, replayButton, newGameButton } do
+		b.Active = true
+		b.AutoButtonColor = true
+	end
+end
+
 local function fillReport(s)
+	if s.GameOver then
+		fillGameOver(s)
+		return
+	end
+	replayButton.Visible = true
 	local r = s.Settlement
 	reportTitle.Text = string.format("DAY %d COMPLETE", r.Day)
 	reportSub.Text = "Shift report — " .. r.Street
@@ -8459,7 +8976,10 @@ local function fillReport(s)
 		noteText.Text = string.format("%d compacted anomal%s broke out overnight%s. ", r.Escaped, if r.Escaped == 1 then "y" else "ies", if (r.RepairTomorrow or 0) > 0 then string.format(" — the compactor repair tomorrow costs %s", money(r.RepairTomorrow)) else "") .. noteText.Text
 	end
 	if r.EndedEarly then
-		noteText.Text = string.format("You blacked out — %d stop%s never collected. Everything before that counts. ", r.Missed or 0, if r.Missed == 1 then " was" else "s were") .. noteText.Text
+		noteText.Text = string.format("It caught you — %d stop%s never collected (warning). Everything before that counts. ", r.Missed or 0, if r.Missed == 1 then " was" else "s were") .. noteText.Text
+	end
+	if r.Strike then
+		noteText.Text = r.Strike .. " " .. noteText.Text
 	end
 	if (r.ExtrasCollected or 0) > 0 then
 		summary.Text ..= string.format("\nExtra pickups collected on foot: %d", r.ExtrasCollected)
@@ -8503,7 +9023,7 @@ local function closeShop()
 end
 
 local function renderShop(s)
-	shopInfo.Text = string.format("Wallet: %s     One charge per scanner per night. Each reads only one kind of anomaly.", money(s.Wallet))
+	shopInfo.Text = string.format("Wallet: %s     %d charges per scanner per night. Each reads only one kind of anomaly.", money(s.Wallet), ScannerCatalog.ChargesPerDay)
 	for id, c in cards do
 		local item = ScannerCatalog.Items[id]
 		local own = s.Owned and s.Owned[id]
@@ -8551,7 +9071,10 @@ local function render(s)
 	end
 	stopLabel.Visible = s.Phase ~= "Intro" and s.Phase ~= "Complete"
 	walletLabel.Visible = s.Phase ~= "Intro" and s.Phase ~= "Complete"
-	walletLabel.Text = "WALLET " .. money(s.Wallet)
+	-- Warnings: ● given, ○ left before the company terminates the contract.
+	local given = #(s.Strikes or {})
+	local pips = string.rep("●", given) .. string.rep("○", math.max(0, (s.StrikesMax or 3) - given))
+	walletLabel.Text = string.format('WALLET %s   <font color="%s">WARNINGS %s</font>', money(s.Wallet), if given > 0 then "#ff7a5a" else "#a8a8a8", pips)
 	walletLabel.TextColor3 = if (s.Wallet or 0) < 0 then Color3.fromRGB(230, 90, 70) else Color3.fromRGB(150, 220, 150)
 	-- Tutorial tip on arrival, once per stop and run; hidden once the pickup is decided.
 	local tipKey = s.Coach and (tostring(s.RunId) .. ":" .. tostring(s.StopIndex)) or nil
@@ -8594,7 +9117,7 @@ local function render(s)
 			for _, id in s.CrewIds or {} do
 				local p = Players:GetPlayerByUserId(id)
 				if p and p ~= player and p:GetAttribute("GM_Down") then
-					return "  — " .. p.DisplayName .. " FROZE!"
+					return "  — " .. p.DisplayName .. " IS DOWN!"
 				end
 			end
 			return ""
@@ -8659,7 +9182,7 @@ local function render(s)
 	else
 		homeRowsKey = ""
 	end
-	local complete = s.Phase == "Complete" and s.Settlement ~= nil
+	local complete = s.Phase == "Complete" and (s.Settlement ~= nil or s.GameOver ~= nil)
 	if complete then
 		fillReport(s)
 	end
@@ -8669,7 +9192,7 @@ local function render(s)
 		task.defer(fitPanel, report, reportScale)
 	end
 	if complete and UserInputService.GamepadEnabled then
-		GuiService.SelectedObject = if s.HasNextDay then continueButton else replayButton
+		GuiService.SelectedObject = if s.GameOver then newGameButton elseif s.HasNextDay then continueButton else replayButton
 	elseif not complete and GuiService.SelectedObject and GuiService.SelectedObject:IsDescendantOf(report) then
 		GuiService.SelectedObject = nil
 	end
@@ -8750,10 +9273,13 @@ local function runScan(data)
 		playAt(data.Part, Sounds.ScanNegative, 0.7)
 		subtitle(string.format("[%s%s — nothing it can read]", item.Name, who), 3)
 	end
-	showReadout(data.Scanner, readoutValue.Text .. "   ·   battery empty", readoutValue.TextColor3, true)
+	local left = data.Left or 0
+	showReadout(data.Scanner, readoutValue.Text .. (if left > 0 then string.format("   ·   %d left", left) else "   ·   battery empty"), readoutValue.TextColor3, true)
 end
 
--- Equipped scanners report activation to the server (which spends the charge).
+-- Equipped scanners report activation to the server (which spends the charge), with the
+-- bag outlined in front of the player (see the scan outline further down).
+local scanAim: Model? = nil
 local hooked = setmetatable({}, { __mode = "k" })
 local function hookTool(t: Instance)
 	if not t:IsA("Tool") or hooked[t] or not t:GetAttribute("ScannerId") then
@@ -8761,7 +9287,7 @@ local function hookTool(t: Instance)
 	end
 	hooked[t] = true
 	t.Activated:Connect(function()
-		RequestEvent:FireServer("Scan", t:GetAttribute("ScannerId"))
+		RequestEvent:FireServer("Scan", { Id = t:GetAttribute("ScannerId"), Bag = scanAim })
 	end)
 end
 local function watchContainer(c: Instance?)
@@ -8893,6 +9419,86 @@ local function homeScare(data)
 		TweenService:Create(fade, TweenInfo.new(0.1), { BackgroundTransparency = 0 }):Play()
 		task.wait(0.45)
 	end
+end
+
+-- Caught on the route: the thing lunges into the camera, red flash, its name. If a
+-- partner can still revive you, the screen comes back and you lie where it got you.
+local function caughtScare(data)
+	cinematic = true
+	local cam = workspace.CurrentCamera
+	cam.CameraType = Enum.CameraType.Scriptable
+	local model = data.Model
+	local focus, size
+	if model and model.Parent and model:IsA("Model") then
+		local cf, sz = model:GetBoundingBox()
+		focus, size = cf.Position, sz
+	else
+		focus, size = cam.CFrame.Position + cam.CFrame.LookVector * 5, Vector3.new(3, 3, 3)
+	end
+	local back = (cam.CFrame.Position - focus) * Vector3.new(1, 0, 1)
+	back = if back.Magnitude > 0.01 then back.Unit else Vector3.zAxis
+	local near = math.max(size.Magnitude * 0.55, 1.8)
+	cam.CFrame = CFrame.lookAt(focus + back * near * 3 + Vector3.new(0, 0.3, 0), focus)
+	play2D(Sounds.Corrupt, 1)
+	play2D(Sounds.Static, 0.9)
+	local lunge = CFrame.lookAt(focus + back * near, focus)
+	TweenService:Create(cam, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = lunge }):Play()
+	task.wait(0.2)
+	scareFlash.BackgroundTransparency = 0.2
+	TweenService:Create(scareFlash, TweenInfo.new(0.7), { BackgroundTransparency = 1 }):Play()
+	title.Text = data.Name or "?"
+	fadeText(title, 0, 0.05)
+	local t0 = os.clock()
+	while os.clock() - t0 < 0.6 do
+		cam.CFrame = lunge * CFrame.new((math.random() - 0.5) * 0.5, (math.random() - 0.5) * 0.5, 0) * CFrame.Angles(0, 0, (math.random() - 0.5) * 0.1)
+		task.wait(0.03)
+	end
+	fadeText(title, 1, 0.2)
+	TweenService:Create(fade, TweenInfo.new(0.12), { BackgroundTransparency = 0 }):Play()
+	task.wait(0.6)
+	cam.CameraType = Enum.CameraType.Custom
+	cinematic = false
+	-- Back on the ground; the day-over blackout (if nobody is left) takes the screen again.
+	TweenService:Create(fade, TweenInfo.new(0.9), { BackgroundTransparency = 1 }):Play()
+end
+
+-- Nobody left standing: black, then (unless terminated) awake in the depot.
+local function dayOverBlackout(data)
+	TweenService:Create(fade, TweenInfo.new(0.5), { BackgroundTransparency = 0 }):Play()
+	title.Text = "EVERYTHING GOES BLACK"
+	fadeText(title, 0, 0.5)
+	play2D(Sounds.Corrupt, 0.8)
+	task.wait(1.6)
+	fadeText(title, 1, 0.4)
+	if not data.Wake then
+		task.wait(1)
+		TweenService:Create(fade, TweenInfo.new(0.8), { BackgroundTransparency = 1 }):Play()
+	end
+end
+
+local function wakeDepot()
+	fade.BackgroundTransparency = 0
+	title.Text = "YOU WAKE UP IN THE DEPOT"
+	fadeText(title, 0, 0.6)
+	play2D(Sounds.Lock, 0.7)
+	TweenService:Create(fade, TweenInfo.new(1.6), { BackgroundTransparency = 1 }):Play()
+	subtitle("[The gate is locked. The truck is back in the yard. You don't remember the way here.]", 5)
+	task.wait(2.6)
+	fadeText(title, 1, 0.5)
+end
+
+-- Fear full without anything hunting you: the world goes away for a few seconds.
+local function breakdownBlackout(data)
+	local secs = data.Seconds or 3
+	TweenService:Create(fade, TweenInfo.new(0.25), { BackgroundTransparency = 0 }):Play()
+	play2D(Sounds.Corrupt, 0.5)
+	shake(0.5, 0.4)
+	title.Text = "BREATHE"
+	fadeText(title, 0, 0.4)
+	task.wait(secs - 0.6)
+	fadeText(title, 1, 0.3)
+	TweenService:Create(fade, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()
+	subtitle("[You come to, on your feet. Your hands are still shaking.]", 3)
 end
 
 -- Morning in bed, then the report.
@@ -9116,15 +9722,53 @@ FxEvent.OnClientEvent:Connect(function(data)
 		subtitle("[Your torch flickers out — the battery is dead]", 3)
 	elseif kind == "Down" then
 		if data.Who == player.UserId then
-			subtitle("[You freeze. You can't make your legs move.]", 4)
+			task.delay(1.6, function()
+				subtitle("[You're down. You can't get up on your own.]", 4)
+			end)
 		else
-			subtitle(string.format("[%s froze up — get to them and help them up]", data.Name or "Your partner"), 4)
+			subtitle(string.format("[%s is down — get to them and revive them]", data.Name or "Your partner"), 4)
 		end
-		play2D(Sounds.Corrupt, 0.4)
 	elseif kind == "Revived" then
 		subtitle(string.format("[%s helps %s back on their feet]", data.By or "Someone", if data.Who == player.UserId then "you" else (data.Name or "them")), 3)
 	elseif kind == "Blackout" then
-		play2D(Sounds.Corrupt, 0.8)
+		task.spawn(dayOverBlackout, data)
+	elseif kind == "WakeDepot" then
+		task.spawn(wakeDepot)
+	elseif kind == "Breakdown" then
+		task.spawn(breakdownBlackout, data)
+	elseif kind == "PartnerBlackout" then
+		subtitle(string.format("[%s stares into nothing for a moment]", data.Who or "Your partner"), 3)
+	elseif kind == "ChaseStart" then
+		play2D(Sounds.Corrupt, 0.9)
+		shake(0.4, 0.4)
+		subtitle(string.format("[Your nerves give out. Behind you: the %s. It followed you home — and now it's here. RUN: the cab, or a street lamp.]", string.lower(data.Name or "thing")), 5)
+	elseif kind == "ChaseEnd" then
+		subtitle(if data.Why == "cab" then "[You slam the cab door. Whatever it was, it's gone.]" elseif data.Why == "light" then "[It won't come into the light. After a while, it's just gone.]" else "[It stops. It turns. It's gone — for now.]", 4)
+	elseif kind == "PartnerChased" then
+		play2D(Sounds.Corrupt, 0.4)
+		subtitle(string.format("[Something is after %s — the %s]", data.Who or "your partner", string.lower(data.Name or "thing")), 4)
+	elseif kind == "Caught" then
+		task.spawn(caughtScare, data)
+	elseif kind == "PartnerCaught" then
+		play2D(Sounds.Corrupt, 0.7)
+		subtitle(string.format("[The %s got %s. Get to them and revive them!]", string.lower(data.Name or "thing"), data.Who or "your partner"), 4.5)
+	elseif kind == "Leaving" then
+		if data.ById ~= player.UserId then
+			subtitle(string.format("[%s got in — the truck leaves in %d seconds]", data.By or "Your partner", data.Seconds or 10), 3.4)
+		end
+	elseif kind == "LeavingCancelled" then
+		subtitle("[The truck waits — someone is down]", 3)
+	elseif kind == "Strike" then
+		play2D(Sounds.Clock, 0.9)
+		title.Text = string.format("WARNING %d / %d", data.Count or 1, data.Max or 3)
+		fadeText(title, 0, 0.3)
+		task.delay(2.6, function()
+			fadeText(title, 1, 0.5)
+		end)
+		subtitle(string.format("[Bag Busters: %s.%s]", data.Reason or "?", if data.Over then " That was the last one." else ""), 4.5)
+	elseif kind == "Terminated" then
+		play2D(Sounds.Static, 0.8)
+		subtitle('[The phone rings. A tired voice: "Don\'t come in tomorrow. Leave the keys in the truck."]', 6)
 	elseif kind == "Tore" then
 		subtitle(if data.Carrier == player.UserId then "[The soggy bag tears as you jump — you drop it]" else "[The soggy bag tears and drops]", 3)
 	elseif kind == "Scuttle" then
@@ -9132,7 +9776,11 @@ FxEvent.OnClientEvent:Connect(function(data)
 		subtitle("[Something skitters away on little legs]", 2.4)
 	elseif kind == "Repaired" then
 		playAt(data.Part, Sounds.Compact, 0.6)
-		subtitle(string.format("[%s patches the compactor — %s. Wallet: %s]", data.By or "You", money(-(data.Cost or 0)), money(data.Wallet)), 3.4)
+		if data.Covered then
+			subtitle(string.format("[%s patches the compactor — the company pays, and writes it down]", data.By or "You"), 3.4)
+		else
+			subtitle(string.format("[%s patches the compactor — %s. Wallet: %s]", data.By or "You", money(-(data.Cost or 0)), money(data.Wallet)), 3.4)
+		end
 	elseif kind == "AirBrake" then
 		playAt(data.Part, Sounds.AirBrake, 0.55)
 		subtitle("[Air brakes hiss]", 1.8)
@@ -9513,10 +10161,9 @@ RunService.Stepped:Connect(function()
 	end
 end)
 
--- Cab view. Whoever plays in first person stays in it and looks out through the
--- windshield. Whoever plays in third person gets our own chase camera behind the truck:
--- the default camera would pop into the head, because the (anchored) cab roof and walls
--- block its view. Right mouse / touch drag / right stick orbits, the wheel zooms, and
+-- Cab view: everyone gets our own chase camera behind the truck (first-person players
+-- too; they are back in first person once they get out). The default camera would pop
+-- into the head, because the (anchored) cab roof and walls block its view. Right mouse / touch drag / right stick orbits, the wheel zooms, and
 -- after a moment without input the view swings back behind the truck.
 -- The roof beacon flashes while the engine runs.
 local origMaxZoom, origMinZoom = player.CameraMaxZoomDistance, player.CameraMinZoomDistance
@@ -9618,21 +10265,6 @@ RunService:BindToRenderStep("GM_CabChase", Enum.RenderPriority.Camera.Value + 1,
 	cam.Focus = CFrame.new(focus)
 end)
 
--- First person: look along the seat (the truck's nose) for a few frames, so the
--- seating itself does not leave the view pointing sideways.
-local function faceForward(seat: BasePart)
-	task.spawn(function()
-		for _ = 1, 6 do
-			RunService.RenderStepped:Wait()
-			local cam = workspace.CurrentCamera
-			local head = player.Character and player.Character:FindFirstChild("Head") :: BasePart?
-			if not cam or not head or not seat.Parent then
-				return
-			end
-			cam.CFrame = CFrame.lookAt(head.Position, head.Position + seat.CFrame.LookVector)
-		end
-	end)
-end
 local lightBar: { BasePart } = {}
 local lightBarOf: Instance? = nil
 local lightBarAt = 0
@@ -9661,19 +10293,23 @@ RunService.Heartbeat:Connect(function()
 			blink(0.1)
 			-- Was the player in first person just before getting in? (Measured while still on
 			-- foot: once seated, the cab roof may already have pushed the camera into the head.)
+			-- Everyone sees the truck from behind while riding, first person included;
+			-- first person comes back when getting out.
 			cabFirstPerson = wasFirstPerson
-			if cabFirstPerson then
-				player.CameraMaxZoomDistance = 0.5
-				faceForward(seat :: BasePart)
-			else
-				chaseStart(seat :: BasePart)
-			end
+			chaseStart(seat :: BasePart)
 		else
 			local wasChase = chase.On
 			chaseStop()
 			player.CameraMaxZoomDistance = origMaxZoom
 			player.CameraMinZoomDistance = origMinZoom
-			if wasChase then
+			if cabFirstPerson then
+				player.CameraMaxZoomDistance = 0.5
+				task.delay(0.3, function()
+					if not inCab then
+						player.CameraMaxZoomDistance = origMaxZoom
+					end
+				end)
+			elseif wasChase then
 				-- The default camera may have collapsed under the cab roof meanwhile: push it back
 				-- out to the on-foot distance for a moment, then free the zoom again.
 				player.CameraMinZoomDistance = math.clamp(footZoom, origMinZoom, origMaxZoom)
@@ -9831,7 +10467,143 @@ RunService.RenderStepped:Connect(function()
 				helpers += 1
 			end
 		end
-		frozenText.Text = if helpers > 0 then "YOU FREEZE — your partner can help you up" else "YOU FREEZE"
+		frozenText.Text = if helpers > 0 then "YOU'RE DOWN — your partner can revive you" else "YOU'RE DOWN"
+	end
+end)
+
+---------------------------------------------------------------- chase, countdown, lying, music
+-- Background music: a low tonal bed at night outside (quieter in the cab and the depot),
+-- and a building tension layer while something hunts you or your partner.
+local music = make("Sound", SoundService, { Name = "GMMusic", SoundId = Sounds.Music or "", Looped = true, Volume = 0, SoundGroup = groups.GM_Music })
+local chaseMusic = make("Sound", SoundService, { Name = "GMChaseMusic", SoundId = Sounds.ChaseMusic or "", Looped = true, Volume = 0, SoundGroup = groups.GM_Music })
+if Sounds.Music and Sounds.Music ~= "" then
+	music:Play()
+end
+local MUSIC_LEVEL = { Depot = 0.25, Driving = 0.35, AtStop = 0.6, Return = 0.35, Night = 0.4, Home = 0.45 }
+local lyingDone = false
+local lastBeat = 0
+RunService.Heartbeat:Connect(function(dt)
+	local s = current
+	local hunted = player:GetAttribute("GM_Chased") == true
+	local partnerHunted = false
+	for _, p in Players:GetPlayers() do
+		if p ~= player and p:GetAttribute("GM_Chased") then
+			partnerHunted = true
+		end
+	end
+	-- Music levels (smoothed)
+	local want = if s then (MUSIC_LEVEL[s.Phase] or 0) else 0
+	if hunted or partnerHunted then
+		want *= 0.3
+	end
+	local k = math.min(1, dt * 0.8)
+	music.Volume += (want - music.Volume) * k
+	local wantChase = if hunted then 0.9 elseif partnerHunted then 0.45 else 0
+	if wantChase > 0 and not chaseMusic.IsPlaying and Sounds.ChaseMusic ~= "" then
+		chaseMusic.TimePosition = 0
+		chaseMusic:Play()
+	end
+	chaseMusic.Volume += (wantChase - chaseMusic.Volume) * math.min(1, dt * (if wantChase > 0 then 2 else 0.7))
+	if wantChase == 0 and chaseMusic.IsPlaying and chaseMusic.Volume < 0.02 then
+		chaseMusic:Stop()
+	end
+	-- Hunted: a pulsing word, and the red edge breathes.
+	chaseText.Visible = hunted
+	if hunted then
+		local t = os.clock()
+		chaseText.Text = "RUN — THE CAB OR A STREET LAMP"
+		chaseText.TextTransparency = 0.15 + 0.35 * (0.5 + 0.5 * math.sin(t * 6))
+		if t - lastBeat > 1.2 then
+			lastBeat = t
+			scareFlash.BackgroundTransparency = 0.82
+			TweenService:Create(scareFlash, TweenInfo.new(0.9), { BackgroundTransparency = 1 }):Play()
+		end
+	end
+	-- Truck countdown
+	local seated = false
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if hum and hum.SeatPart and (hum.SeatPart.Name == "DriverSeat" or hum.SeatPart.Name == "PassengerSeat") then
+		seated = true
+	end
+	if s and s.Leaving then
+		local left = math.max(0, math.ceil(s.Leaving - workspace:GetServerTimeNow()))
+		leavingText.Visible = true
+		leavingText.Text = if seated
+			then (if left > 0 then string.format("WAITING FOR YOUR PARTNER · %d", left) else "WAITING FOR YOUR PARTNER")
+			else (if left > 0 then string.format("TRUCK LEAVES IN %d", left) else "TRUCK IS LEAVING")
+	else
+		leavingText.Visible = false
+	end
+	-- Lying where it got you (own character only; the others see it through replication).
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local lying = char ~= nil and char:GetAttribute("GM_Lying") == true
+	if char and root and hum then
+		if lying and not lyingDone then
+			lyingDone = true
+			hum.PlatformStand = true
+			char:PivotTo(CFrame.new(root.Position - Vector3.new(0, hum.HipHeight + root.Size.Y / 2 - 0.6, 0)) * root.CFrame.Rotation * CFrame.Angles(-math.pi / 2, 0, 0))
+		elseif not lying and lyingDone then
+			lyingDone = false
+			hum.PlatformStand = false
+			local look = root.CFrame.UpVector * Vector3.new(1, 0, 1)
+			look = if look.Magnitude > 0.01 then look.Unit else Vector3.zAxis
+			local pos = root.Position + Vector3.new(0, hum.HipHeight + root.Size.Y / 2, 0)
+			char:PivotTo(CFrame.lookAt(pos, pos + look))
+		end
+	end
+end)
+
+---------------------------------------------------------------- scan outline
+-- With a scanner in hand at a stop, the undecided bag in front of you (within reach)
+-- gets an outline in the scanner's colour: that is the one a click scans.
+local SCAN_REACH = 11
+local scanHighlight = make("Highlight", nil, {
+	Name = "GM_ScanOutline",
+	FillTransparency = 0.82,
+	OutlineTransparency = 0,
+	DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+	Enabled = false,
+})
+scanHighlight.Parent = workspace.CurrentCamera -- local only
+task.spawn(function()
+	while true do
+		task.wait(0.1)
+		local char = player.Character
+		local tool = char and char:FindFirstChildOfClass("Tool")
+		local id = tool and tool:GetAttribute("ScannerId")
+		local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local best: Model? = nil
+		if id and root and current and current.Phase == "AtStop" then
+			local cam = workspace.CurrentCamera
+			local look = cam.CFrame.LookVector * Vector3.new(1, 0, 1)
+			look = if look.Magnitude > 0.01 then look.Unit else Vector3.zAxis
+			local bestScore = math.huge
+			for _, m in CollectionService:GetTagged("GM_Scannable") do
+				if m:IsA("Model") and m:IsDescendantOf(workspace) and not m:GetAttribute("Carried") then
+					local pos = m:GetPivot().Position
+					local to = (pos - root.Position) * Vector3.new(1, 0, 1)
+					local dist = to.Magnitude
+					if dist < SCAN_REACH then
+						local facing = if dist > 0.5 then to.Unit:Dot(look) else 1
+						if facing > 0.35 then
+							local score = dist * (2 - facing)
+							if score < bestScore then
+								bestScore, best = score, m
+							end
+						end
+					end
+				end
+			end
+			local item = ScannerCatalog.Items[id]
+			if item then
+				scanHighlight.OutlineColor = item.Screen
+				scanHighlight.FillColor = item.Screen
+			end
+		end
+		scanAim = best
+		scanHighlight.Adornee = best
+		scanHighlight.Enabled = best ~= nil
 	end
 end)
 
@@ -10791,7 +11563,7 @@ local function drawRun()
 	line(string.format("  Anomalies contained ..... %d / %d  (%d%%)", t.Secured, t.Anomalies, rate), if rate >= 75 then GREEN else AMBER)
 	line(string.format("  False alarms ............ %d", t.False), if t.False > 0 then AMBER else GREEN)
 	line(string.format("  Compacted ............... %d  (broke out: %d)", t.Compacted, t.Escaped), if t.Compacted > 0 then RED else GREEN)
-	line(string.format("  Missed (blackout) ....... %d", t.Missed), if t.Missed > 0 then AMBER else GREEN)
+	line(string.format("  Missed (caught) ......... %d", t.Missed), if t.Missed > 0 then AMBER else GREEN)
 	line(string.format("  Nights at home .......... %d / %d countered, %s spent", t.Countered, t.Threats, money(t.Spent)))
 	line(" ")
 	line(string.format("  Earned .................. %s", money(t.Pay)))
@@ -10800,6 +11572,12 @@ local function drawRun()
 		line(string.format("  Compactor repair due .... %s", money(data.Repair)), RED)
 	end
 	line(string.format("  Garbage heap ............ %d bag%s", data.Heap or 0, if data.Heap == 1 then "" else "s"))
+	line(" ")
+	local strikes = data.Strikes or {}
+	line(string.format("  Warnings ................ %d / %d%s", #strikes, data.StrikesMax or 3, if data.GameOver then "  — CONTRACT TERMINATED" else ""), if #strikes > 0 then RED else GREEN)
+	for i, st in strikes do
+		line(string.format("    %d. day %d — %s", i, st.Day or 0, st.Reason or "?"), RED)
+	end
 end
 
 local function drawFiles()

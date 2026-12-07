@@ -93,7 +93,7 @@ Extras zu Fuß: **radio** in verklemmter Tonne hinter Nr. 7 · normaler, aufgewe
 | Frequency Scanner | Electronic | $45 | Licht blinkt wie ein Piepser, Schnee im Fernseher |
 | Mass Scale | Duplicate | $40 | zwei gleich aussehende Bewohner |
 
-Jeder Scanner hat **eine Ladung pro Tag für die ganze Crew**. Für Living (Sack mit Beinen) gibt es keinen Scanner, nur die Taschenlampe.
+Jeder Scanner hat **drei Ladungen pro Tag für die ganze Crew** (Build 26). Mit dem Scanner in der Hand bekommt der Sack vor einem einen Umriss; ein Klick scannt ihn. Für Living (Sack mit Beinen) gibt es keinen Scanner, nur die Taschenlampe.
 
 ## Was eine Entscheidung kostet oder bringt
 

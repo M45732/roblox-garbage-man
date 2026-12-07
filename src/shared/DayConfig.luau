@@ -50,12 +50,12 @@ DayConfig.Days = {
 	[2] = {
 		Id = 2,
 		Title = "DAY 2 — SECOND ROUTE",
-		Hints = { "The supply counter is open.", "Each scanner reads one kind of wrong. One charge per night." },
+		Hints = { "The supply counter is open.", "Each scanner reads one kind of wrong. Three charges per night." },
 		Street = "Hollow Lane",
 		Bay = { Label = "BAY 3", Corrupt = "BAY 13" },
 		ShopOpen = true,
 		Stops = {
-			{ Find = "heavy_bag", Container = "curb", Number = "3", Corrupt = "13", Scene = "twins_far", Coach = "Scanners: pick one with 1-4, then click next to the bag. Each reads one kind of wrong, one charge per night for the whole crew." },
+			{ Find = "heavy_bag", Container = "curb", Number = "3", Corrupt = "13", Scene = "twins_far", Coach = "Scanners: pick one with 1-4, then face a bag and click. Each reads one kind of wrong, three charges per night for the whole crew." },
 			{ Kind = "playground", Find = "doubled_bag", Container = "bin", Number = "Playground" },
 			{ Find = "glowing_bag", Container = "curb", Number = "5", Corrupt = "13", Scene = "green" },
 			{ Find = "squeaky_bag", Container = "bin", Number = "7", Corrupt = "13", Scene = "blinds_lit" },
