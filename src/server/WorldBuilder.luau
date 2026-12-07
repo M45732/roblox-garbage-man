@@ -11,7 +11,7 @@ local P = Layout.P
 
 local WorldBuilder = {}
 local WORLD_NAME = "GarbageManWorld"
-local BUILD_VERSION = 21
+local BUILD_VERSION = 22
 
 local C = {
 	Asphalt = Color3.fromRGB(34, 34, 37),
@@ -283,6 +283,31 @@ local function buildDepot(root, day)
 	part(f, "FenceNorthE", Vector3.new(45, 6, 0.4), P(32.5, 3, 24), C.Fence, fenceProps)
 	part(f, "GatePostW", Vector3.new(1, 8, 1), P(-10.5, 4, 24), C.Fence)
 	part(f, "GatePostE", Vector3.new(1, 8, 1), P(10.5, 4, 24), C.Fence)
+	-- Escape-proof: invisible walls on top of every fence line (nobody jumps over from the
+	-- truck, a counter or a crate), up to 22 studs.
+	local guard = { Transparency = 1, CastShadow = false, CanTouch = false, CanQuery = false }
+	part(f, "FenceGuard", Vector3.new(0.4, 16, 72), P(-45, 14, -12), C.Fence, guard)
+	part(f, "FenceGuard", Vector3.new(0.4, 16, 72), P(55, 14, -12), C.Fence, guard)
+	part(f, "FenceGuard", Vector3.new(100, 16, 0.4), P(5, 14, -48), C.Fence, guard)
+	part(f, "FenceGuard", Vector3.new(35, 16, 0.4), P(-27.5, 14, 24), C.Fence, guard)
+	part(f, "FenceGuard", Vector3.new(45, 16, 0.4), P(32.5, 14, 24), C.Fence, guard)
+	part(f, "FenceGuard", Vector3.new(1, 14, 1), P(-10.5, 15, 24), C.Fence, guard)
+	part(f, "FenceGuard", Vector3.new(1, 14, 1), P(10.5, 15, 24), C.Fence, guard)
+	-- Sliding gate: shut before and after the shift; GameServer opens it while the truck is
+	-- out on the route. It runs just outside the fence and slides east behind it.
+	local gateProps = { Material = Enum.Material.DiamondPlate, Transparency = 0.15 }
+	local gateParts = {
+		part(f, "DepotGate", Vector3.new(20.4, 7, 0.3), P(0, 3.6, 24.75), C.Fence, gateProps),
+		part(f, "DepotGateRail", Vector3.new(20.4, 0.4, 0.4), P(0, 7.3, 24.75), C.TruckRed),
+		part(f, "DepotGateGuard", Vector3.new(20.4, 15, 0.3), P(0, 14.6, 24.75), C.Fence, guard),
+	}
+	local gateSign = plate(f, "DepotGateSign", Vector3.new(6, 1.2, 0.1), P(0, 4.6, 24.95), Vector3.zAxis, C.TruckRed, "NO ENTRY · NIGHT SHIFT ONLY", Color3.fromRGB(245, 240, 230))
+	table.insert(gateParts, gateSign)
+	for _, g in gateParts do
+		g:SetAttribute("ClosedCF", g.CFrame)
+		g:SetAttribute("OpenCF", g.CFrame + Vector3.new(21, 0, 0))
+		CollectionService:AddTag(g, "GM_DepotGate")
+	end
 	plate(f, "StreetSign", Vector3.new(7, 1.4, 0.2), P(15, 7.2, 23.7), -Vector3.zAxis, Color3.fromRGB(30, 70, 40), "HOLLOW LANE →", Color3.fromRGB(230, 230, 220))
 	part(f, "StreetSignPost", Vector3.new(0.3, 7, 0.3), P(15, 3.5, 23.9), C.Fence)
 

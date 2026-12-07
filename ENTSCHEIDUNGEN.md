@@ -54,3 +54,18 @@ Festgehaltene Entscheidungen, neueste unten. Was hier steht, gilt, bis es ausdr�
 | T7 | 07.12. | Code-Backup auf GitHub (privat): https://github.com/M45732/roblox-garbage-man, Branches `main` und `ring-road`. Gepusht wird nur auf Wunsch. |
 | T8 | – | Gespeichert wird nur auf Wunsch (*Save to Roblox*, neue Place-Version), veröffentlicht wird nie automatisch. |
 | T9 | 07.12. | Der Zeitablauf (Schichtzeiten, Uhr, Tag/Nacht-Übergang) wird erst **definiert und festgehalten**, noch nicht gebaut. Konzept: [ZEITABLAUF.md](ZEITABLAUF.md). |
+| T10 | 07.12. | **Depot-Tor** ist vor und nach der Schicht verschlossen und nur offen, während der Truck unterwegs ist (ab „Start route“ bis er wieder in der Bucht steht). Der Zaun ist ausbruchsicher (unsichtbare Wände bis 22 Studs Höhe). Umgesetzt in Build 22. |
+| T11 | 07.12. | Taschenlampe: Lichtkegel und Lampe hängen beim Einschalten an einem ruhigen Punkt an der Schulter (wackeln nicht beim Laufen), zielen ~10° unter die Blickrichtung, breiterer Kegel (72°). |
+
+## Zeitablauf (07.12.2026)
+
+| # | Entscheidung |
+|---|---|
+| Z1 | Schicht 22:00–02:00, Depot ab 21:30 (erstmal). |
+| Z2 | Nach 02:00 kann man keine Säcke mehr einsammeln; beim Einsteigen fährt der Truck direkt zurück ins Depot. |
+| Z3 | Uhr im HUD. |
+| Z4 | Tagesübergang als Zeitraffer über der Nachbarschaft. |
+| Z5 | Wochentage werden angezeigt. |
+| Z6 | Uhren als Anomalie-Hinweis: später, Form noch offen. |
+
+Details: [ZEITABLAUF.md](ZEITABLAUF.md). Noch nicht gebaut.

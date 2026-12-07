@@ -1,4 +1,4 @@
-# Zeitablauf — Konzept (Entwurf, noch nicht umgesetzt)
+# Zeitablauf — Konzept (abgestimmt, noch nicht umgesetzt)
 
 Stand: 07.12.2026. Dieses Dokument legt fest, wie ein Spieltag zeitlich abläuft, ob es eine Uhr im Spiel gibt und wie Tag und Nacht ineinander übergehen. **Es ist ein Vorschlag zum Abstimmen; im Spiel ist davon noch nichts gebaut.** Die offenen Fragen stehen am Ende. Bestätigte Punkte werden in [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md) übertragen.
 
@@ -94,7 +94,23 @@ Folge für die Texte: Was heute „am Morgen“ passiert (Reparatur der Presse, 
 - **Texte:** „morning“ → „before the shift“, wo es um das Depot geht.
 - Kein DataStore nötig; alles läuft wie bisher nur im laufenden Spiel.
 
-## Offene Fragen
+## Entscheidungen (07.12.2026)
+
+| # | Frage | Antwort |
+|---|---|---|
+| 1 | Schichtzeiten 22:00–02:00, Depot ab 21:30 | **passt erstmal so** |
+| 2 | Zeitdruck | **Ja:** Ist die Schichtzeit (02:00) abgelaufen, kann man **keine Müllsäcke mehr einsammeln**. Sobald alle einsteigen, **fährt der Truck direkt nach Hause** (ins Depot). Was nicht eingesammelt ist, gilt als verpasst (folgt also nach Hause, falls es eine Anomalie war). |
+| 3 | Uhr | **im HUD** (erstmal kein Armbanduhr-Blick) |
+| 4 | Zeitraffer | **über der Nachbarschaft** |
+| 5 | Wochentage | **ja** (zum Beispiel „MONDAY NIGHT“) |
+| 6 | Uhren als Anomalie-Hinweis | **ja, später**: für eine eigene Anomalie oder als Erweiterung einer bestehenden; noch offen |
+
+Folgen für die Umsetzung:
+- Die Mischform (Variante C) bleibt. **02:00 ist jetzt eine harte Grenze.** Ab dann sind die Abhol-Prompts aus, Extras inklusive.
+- Der Truck fährt nur noch zurück, wenn alle drin sind. Die HUD-Uhr warnt vorher (zum Beispiel ab 01:30 gelb, ab 01:50 rot).
+- Das Depot-Tor ist vor und nach der Schicht verschlossen (umgesetzt in Build 22, siehe [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md) T10).
+
+## Ursprüngliche Fragen (beantwortet)
 
 1. Passen die Schichtzeiten **22:00–02:00** (Depot ab 21:30)?
 2. **Zeitdruck:** keine Strafe, nur Atmosphäre, oder Überstunden mit Folgen (Nerven, Lohnabzug)?

@@ -12,6 +12,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
+local CollectionService = game:GetService("CollectionService")
+local Debris = game:GetService("Debris")
 
 local GM = ReplicatedStorage:WaitForChild("GarbageMan")
 local Shared = GM:WaitForChild("Shared")
@@ -20,6 +23,7 @@ local DayConfig = require(Shared:WaitForChild("DayConfig"))
 local FindCatalog = require(Shared:WaitForChild("FindCatalog"))
 local ScannerCatalog = require(Shared:WaitForChild("ScannerCatalog"))
 local HomeCatalog = require(Shared:WaitForChild("HomeCatalog"))
+local Sounds = require(Shared:WaitForChild("Sounds"))
 local Remotes = GM:WaitForChild("Remotes")
 local StateEvent = Remotes:WaitForChild("State") :: RemoteEvent
 local FxEvent = Remotes:WaitForChild("Fx") :: RemoteEvent
@@ -331,8 +335,33 @@ local function fx(kind: string, data: { [string]: any }?)
 	FxEvent:FireAllClients(payload)
 end
 
+-- Depot gate: shut before and after the shift, open while the truck is out on the route
+-- (from "Start route" until it is back at the bay).
+local function setGate(open: boolean)
+	for _, g in CollectionService:GetTagged("GM_DepotGate") do
+		if g:IsA("BasePart") and g:IsDescendantOf(workspace) and g:GetAttribute("Open") ~= open then
+			g:SetAttribute("Open", open)
+			local cf = g:GetAttribute(if open then "OpenCF" else "ClosedCF")
+			if cf then
+				TweenService:Create(g, TweenInfo.new(2.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { CFrame = cf }):Play()
+			end
+			if g.Name == "DepotGate" then
+				local snd = Instance.new("Sound")
+				snd.SoundId = Sounds.Lock
+				snd.Volume = 0.8
+				snd.PlaybackSpeed = 0.6
+				snd.RollOffMaxDistance = 90
+				snd.Parent = g
+				snd:Play()
+				Debris:AddItem(snd, 4)
+			end
+		end
+	end
+end
+
 local function refreshPrompts()
 	local phase, i = state.Phase, state.StopIndex
+	setGate(phase == "Driving" or phase == "AtStop")
 	local count = state:StopCount()
 	local decided = state.Decisions[i] ~= nil
 	local holding = next(carrying) ~= nil
@@ -1307,7 +1336,33 @@ local function torchLight(player: Player): SpotLight?
 		model.Name = "Flashlight"
 		-- The beam leaves the hand along its -Y axis (the arm's pointing direction).
 		local grip = if hand.Name == "RightHand" then CFrame.new(0, -0.35, 0) else CFrame.new(0, -1.05, 0)
-		local function piece(name, size, offset: CFrame, color, material)
+		-- The light and the visible torch hang on an invisible emitter jointed to the root
+		-- at the right shoulder (TorchAim). While the torch is on, the clients tilt that joint
+		-- along the view and the torch parts ride on the emitter, so nothing swings with the
+		-- walk animation. While it is off, the torch parts hang in the right hand.
+		local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local emit = Instance.new("Part")
+		emit.Name = "Emitter"
+		emit.Size = Vector3.new(0.1, 0.1, 0.1)
+		emit.Transparency = 1
+		emit.CanCollide, emit.CanQuery, emit.CanTouch, emit.Massless = false, false, false, true
+		local shoulder = CFrame.new(0.65, 0.65, -0.3)
+		local tipFromShoulder = CFrame.new(-0.3, -0.1, 2.9) -- C1: the tip sits 2.9 studs ahead
+		if root then
+			emit.CFrame = root.CFrame * shoulder * tipFromShoulder:Inverse()
+			local m = Instance.new("Motor6D")
+			m.Name = "TorchAim"
+			m.Part0 = root
+			m.Part1 = emit
+			m.C0 = shoulder
+			m.C1 = tipFromShoulder
+			m.Parent = emit
+		else
+			emit.CFrame = hand.CFrame * grip * CFrame.new(0, -1.3, 0) * CFrame.Angles(math.rad(-90), 0, 0)
+		end
+		emit.Parent = model
+		-- `along` = distance behind the tip (emitter) when the torch is aimed.
+		local function piece(name, size, offset: CFrame, along: number, color, material)
 			local p = Instance.new("Part")
 			p.Name = name
 			p.Shape = Enum.PartType.Cylinder
@@ -1319,35 +1374,30 @@ local function torchLight(player: Player): SpotLight?
 			p.CanTouch = false
 			p.Massless = true
 			p.CastShadow = false
-			-- A cylinder's axis is its X; turn it to run along the hand's -Y.
-			p.CFrame = hand.CFrame * grip * offset * CFrame.Angles(0, 0, math.rad(90))
-			local w = Instance.new("WeldConstraint")
+			-- A cylinder's axis is its X; in the hand it runs along the hand's -Y, on the
+			-- emitter along its -Z (the beam).
+			local handC0 = grip * offset * CFrame.Angles(0, 0, math.rad(90))
+			local aimC0 = CFrame.new(0, 0, along) * CFrame.Angles(0, math.rad(90), 0)
+			p:SetAttribute("HandC0", handC0)
+			p:SetAttribute("AimC0", aimC0)
+			p.CFrame = hand.CFrame * handC0
+			local w = Instance.new("Weld")
+			w.Name = "TorchWeld"
 			w.Part0 = hand
 			w.Part1 = p
+			w.C0 = handC0
 			w.Parent = p
 			p.Parent = model
 			return p
 		end
-		piece("Body", Vector3.new(1.3, 0.32, 0.32), CFrame.new(0, -0.35, 0), Color3.fromRGB(32, 32, 34), Enum.Material.Metal)
-		piece("Grip", Vector3.new(0.5, 0.36, 0.36), CFrame.new(0, -0.15, 0), Color3.fromRGB(150, 30, 30), Enum.Material.Plastic)
-		local lens = piece("Lens", Vector3.new(0.3, 0.46, 0.46), CFrame.new(0, -1.1, 0), Color3.fromRGB(70, 70, 72), Enum.Material.Metal)
-		-- The light sits on its own invisible part whose Front face looks down the barrel.
-		local emit = Instance.new("Part")
-		emit.Name = "Emitter"
-		emit.Size = Vector3.new(0.1, 0.1, 0.1)
-		emit.Transparency = 1
-		emit.CanCollide, emit.CanQuery, emit.CanTouch, emit.Massless = false, false, false, true
-		emit.CFrame = hand.CFrame * grip * CFrame.new(0, -1.3, 0) * CFrame.Angles(math.rad(-90), 0, 0)
-		local w = Instance.new("WeldConstraint")
-		w.Part0 = hand
-		w.Part1 = emit
-		w.Parent = emit
-		emit.Parent = model
+		piece("Body", Vector3.new(1.3, 0.32, 0.32), CFrame.new(0, -0.35, 0), 0.95, Color3.fromRGB(32, 32, 34), Enum.Material.Metal)
+		piece("Grip", Vector3.new(0.5, 0.36, 0.36), CFrame.new(0, -0.15, 0), 1.35, Color3.fromRGB(150, 30, 30), Enum.Material.Plastic)
+		local lens = piece("Lens", Vector3.new(0.3, 0.46, 0.46), CFrame.new(0, -1.1, 0), 0.15, Color3.fromRGB(70, 70, 72), Enum.Material.Metal)
 		local l = Instance.new("SpotLight")
 		l.Name = "Torch"
 		l.Face = Enum.NormalId.Front
 		l.Range = TORCH_RANGE
-		l.Angle = 50
+		l.Angle = 72
 		l.Brightness = TORCH_BRIGHTNESS
 		l.Color = Color3.fromRGB(255, 244, 220)
 		l.Shadows = true
@@ -1356,8 +1406,8 @@ local function torchLight(player: Player): SpotLight?
 		-- A little spill so the ground right in front of you is not pitch black.
 		local fill = Instance.new("PointLight")
 		fill.Name = "TorchFill"
-		fill.Range = 9
-		fill.Brightness = 0.6
+		fill.Range = 12
+		fill.Brightness = 0.8
 		fill.Color = Color3.fromRGB(255, 236, 205)
 		fill.Shadows = false
 		fill.Enabled = false
@@ -1377,6 +1427,19 @@ local function setTorch(player: Player, on: boolean)
 	local l = torchLight(player)
 	if l then
 		l.Enabled = on
+		-- Torch parts: on the steady emitter while lit, in the hand while off.
+		local model = l.Parent and l.Parent.Parent
+		local char = player.Character
+		local hand = char and (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm"))
+		if model and hand then
+			for _, pc in model:GetChildren() do
+				local w = pc:FindFirstChild("TorchWeld") :: Weld?
+				if w then
+					w.Part0 = if on then l.Parent :: BasePart else hand :: BasePart
+					w.C0 = pc:GetAttribute(if on then "AimC0" else "HandC0")
+				end
+			end
+		end
 		local fill = l.Parent and l.Parent:FindFirstChild("TorchFill") :: Light?
 		if fill then
 			fill.Enabled = on

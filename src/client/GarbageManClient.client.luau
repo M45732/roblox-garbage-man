@@ -1639,21 +1639,35 @@ RunService.Stepped:Connect(function()
 				end
 			end
 		elseif char and p:GetAttribute("GM_Torch") then
-			-- Torch on: the right arm holds the flashlight out in front. Your own arm follows
-			-- the camera up and down; the partner's points slightly down the road.
-			local pitch = math.rad(-8)
+			-- Torch on: the right arm holds the flashlight out in front, held still (the walk
+			-- animation no longer swings it). The beam follows the view, ~10° below it so the
+			-- path in front is lit; the partner's points down the road.
+			local pitch = math.rad(-16)
 			if p == player then
-				pitch = math.asin(math.clamp(workspace.CurrentCamera.CFrame.LookVector.Y, -0.85, 0.85))
+				local look = math.asin(math.clamp(workspace.CurrentCamera.CFrame.LookVector.Y, -0.95, 0.95))
+				pitch = math.clamp(look - math.rad(10), math.rad(-70), math.rad(45))
 			end
-			local angle = math.rad(81) + pitch -- the idle hand already tilts the barrel ~9° up
+			local angle = math.rad(90) + pitch
 			for k = 1, 3, 2 do
 				local j = CARRY_ARMS[k]
 				local holder = char:FindFirstChild(j[1])
 				local joint = holder and holder:FindFirstChild(j[2])
 				if joint and (joint:IsA("Motor6D") or joint:IsA("AnimationConstraint")) then
-					local rot = if j[3] == 1 then CFrame.Angles(angle, 0, 0) else CFrame.Angles(0, 0, angle)
-					joint.Transform = rot * joint.Transform
+					joint.Transform = if j[3] == 1 then CFrame.Angles(angle, 0, 0) else CFrame.Angles(0, 0, angle)
 				end
+			end
+			for _, jn in { { "RightLowerArm", "RightElbow" }, { "RightHand", "RightWrist" } } do
+				local holder = char:FindFirstChild(jn[1])
+				local joint = holder and holder:FindFirstChild(jn[2])
+				if joint and joint:IsA("Motor6D") then
+					joint.Transform = CFrame.identity
+				end
+			end
+			local fl = char:FindFirstChild("Flashlight")
+			local emit = fl and fl:FindFirstChild("Emitter")
+			local aim = emit and emit:FindFirstChild("TorchAim")
+			if aim and aim:IsA("Motor6D") then
+				aim.Transform = CFrame.Angles(pitch, 0, 0)
 			end
 		end
 	end

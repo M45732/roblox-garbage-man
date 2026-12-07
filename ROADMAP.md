@@ -22,7 +22,7 @@ Status: ✅ fertig · 🔧 in Arbeit / offen · 💡 Idee · ⛔ ausgeschlossen 
 3. 🔧 **`ring-road` nach `main` übernehmen**, sobald der Stand passt.
 4. 💡 **Fenster-Anomalie zuhause** (siehe unten). Das Haus ist dafür vorbereitet.
 5. 💡 **Tag 3** mit neuen Mechaniken (siehe unten).
-5a. 💡 **Zeitablauf und Uhr** (FR-8): Konzept in [ZEITABLAUF.md](ZEITABLAUF.md), wartet auf deine Antworten zu den offenen Fragen.
+5a. 💡 **Zeitablauf und Uhr** (FR-8): Konzept in [ZEITABLAUF.md](ZEITABLAUF.md), abgestimmt (siehe ENTSCHEIDUNGEN Z1–Z6), bereit zum Bauen.
 6. 💡 **Veröffentlichen** (nur durch dich: *File → Publish to Roblox*).
 
 ## Feature-Requests
@@ -113,7 +113,7 @@ Lösung: Neigung als Attribut mit wenigen Updates pro Sekunde senden.
 
 Risiko: etwas mehr Netzwerkverkehr.
 
-### FR-8 Zeitablauf, Uhr, Tag und Nacht — 💡 Konzept
+### FR-8 Zeitablauf, Uhr, Tag und Nacht — 💡 abgestimmt (Z1–Z6), noch nicht gebaut
 
 Die Schicht hat feste Uhrzeiten (Vorschlag 22:00–02:00). Danach geht es nach Hause (03:13) und schlafen. Morgens ist Sonnenaufgang, dann folgt ein Zeitraffer durch den Tag, und mit Sonnenuntergang beginnt die nächste Schicht. Dazu kommen eine dezente Uhr im HUD und Uhren in der Welt. Details und offene Fragen: [ZEITABLAUF.md](ZEITABLAUF.md).
 
