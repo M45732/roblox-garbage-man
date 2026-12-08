@@ -8006,39 +8006,6 @@ local function makeRig(name: string, colors)
 			p.Anchored = p.Name == "HumanoidRootPart"
 		end
 	end
-	-- The default R15 head is now a "dynamic head" (MeshPart with FaceControls) that often
-	-- does not draw on the clients' copies: hide it and weld a classic head with a face on.
-	local head = model:FindFirstChild("Head")
-	if head and head:IsA("BasePart") then
-		local faceControls = head:FindFirstChildOfClass("FaceControls")
-		if faceControls then
-			faceControls:Destroy()
-		end
-		head.Transparency = 1
-		local shape = Instance.new("Part")
-		shape.Name = "HeadShape"
-		shape.Size = head.Size
-		shape.CFrame = head.CFrame
-		shape.Color = colors[1]
-		shape.CanCollide = false
-		shape.CanQuery = false
-		shape.CanTouch = false
-		shape.Massless = true
-		local mesh = Instance.new("SpecialMesh")
-		mesh.MeshType = Enum.MeshType.Head
-		mesh.Scale = Vector3.new(1.15, 1.15, 1.15)
-		mesh.Parent = shape
-		local face = Instance.new("Decal")
-		face.Name = "face"
-		face.Face = Enum.NormalId.Front
-		face.Texture = "rbxasset://textures/face.png"
-		face.Parent = shape
-		local weld = Instance.new("WeldConstraint")
-		weld.Part0 = head
-		weld.Part1 = shape
-		weld.Parent = shape
-		shape.Parent = model
-	end
 	local hum = model:FindFirstChildOfClass("Humanoid")
 	if hum then
 		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
@@ -11089,7 +11056,7 @@ type Figure = {
 	Model: Model,
 	Root: BasePart,
 	Offset: number, -- root height above the ground
-	Parts: { { Part: BasePart, Base: number } },
+	Parts: { { Part: BasePart, Base: number, Whole: boolean } },
 	Decals: { Decal },
 	Walk: AnimationTrack?,
 	Pose: { [Instance]: CFrame }?,
@@ -11102,7 +11069,13 @@ local function setAlpha(fig: Figure, a: number)
 	end
 	fig.Alpha = a
 	for _, e in fig.Parts do
-		e.Part.Transparency = 1 - (1 - e.Base) * a
+		if e.Whole then
+			-- Dynamic head: Roblox draws it wrongly (see-through) at any Transparency
+			-- between 0 and 1, so it is only ever fully shown or fully hidden.
+			e.Part.Transparency = if a >= 0.5 then 0 else 1
+		else
+			e.Part.Transparency = 1 - (1 - e.Base) * a
+		end
 	end
 	for _, d in fig.Decals do
 		d.Transparency = 1 - a
@@ -11147,7 +11120,13 @@ local function makeFigure(rigName: string, scale: number?, faceless: boolean?, p
 				minY = math.min(minY, d.Position.Y - d.Size.Y / 2)
 				d.CastShadow = false
 				local base = partTransparency or d.Transparency
-				table.insert(parts, { Part = d, Base = base })
+				-- The default R15 head is a dynamic head (skinned mesh with FaceControls).
+				local dynamicHead = d:IsA("MeshPart") and d:FindFirstChildOfClass("FaceControls") ~= nil
+				if dynamicHead and faceless then
+					-- Its face is painted into the head texture, not a decal: drop the texture.
+					(d :: MeshPart).TextureID = ""
+				end
+				table.insert(parts, { Part = d, Base = base, Whole = dynamicHead })
 			end
 		elseif d:IsA("Decal") then
 			if faceless then
