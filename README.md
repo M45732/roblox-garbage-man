@@ -328,3 +328,9 @@ Nur Atmosphäre. Die Figuren sind keine Pickups, verfolgen niemanden und blockie
   - Die 3D-Modelle legt der Server beim Start in `ReplicatedStorage.GarbageMan.CardModels` ab.
 - **Flutlicht:** vier Masten mit je zwei Strahlern in den Ecken des Depothofs (die beiden nördlichen werfen Schatten) und zwei Masten an den hinteren Ecken der Müllgrube.
 - **Mondlicht (Build 29):** Nachts steht ein großer Mond etwa 45° hoch am Himmel (Uhrzeit 03:00, 2500 Sterne). Sein kaltes, bläuliches Licht wirft lange Schatten; der Dunst ist etwas dünner, damit er durchscheint. In der Dämmerung im Depot ist das Licht warm-orange und geht beim Losfahren ins Mondlicht über.
+
+## Bewohner und Passanten (Build 30)
+
+- **Bewohner in den Häusern bewegen sich:** Wer auf dem Sofa sitzt, schaut sich langsam um und hebt etwa alle 11 s einen Arm (Fernbedienung, Tasse); wer döst, nickt weiter ein. Wer in der Küche steht, geht hin und her, mit schwingenden Armen und Beinen. Das läuft nur auf dem Client und nur im Umkreis von 120 Studs um die Kamera.
+- **Steif bleiben:** der schwarze Schatten hinter den Jalousien (läuft wie bisher), der blasse Starrende (nur der Kopf folgt dir) und die Zwillinge. Dass sie sich als Einzige nicht rühren, ist ein zusätzlicher Hinweis.
+- **Passanten haben wieder Köpfe:** Der Dynamic Head der Roblox-Standardfigur wurde auf den Clients oft nicht gezeichnet. Er ist jetzt unsichtbar, ein klassischer Kopf mit Gesicht ist angeschweißt.

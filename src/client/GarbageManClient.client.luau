@@ -1802,11 +1802,107 @@ task.spawn(function()
 	end
 end)
 
+-- Ordinary residents behind the windows (tag GM_Resident) move a little: sitting ones
+-- look around and lift an arm now and then (a remote, a cup), standing ones walk to and
+-- fro with swinging arms and legs. Only the parts are moved locally; eyes and hair are
+-- welded to the head and come along.
+type Resident = { Base: CFrame, Mode: string, Wander: number, Seed: number, Parts: { { Part: BasePart, Offset: CFrame } }, Nods: boolean }
+local residents: { [Instance]: Resident | false } = {}
+local function setupResident(m: Model): Resident | false
+	local base = m:GetAttribute("Base")
+	if typeof(base) ~= "CFrame" then
+		return false
+	end
+	local parts = {}
+	local nods = false
+	for _, p in m:GetChildren() do
+		if p:IsA("BasePart") and not p:FindFirstChildOfClass("WeldConstraint") then
+			table.insert(parts, { Part = p, Offset = base:ToObjectSpace(p.CFrame) })
+			if CollectionService:HasTag(p, "GM_Nod") then
+				nods = true
+			end
+		end
+	end
+	return {
+		Base = base,
+		Mode = m:GetAttribute("Mode") or "sit",
+		Wander = m:GetAttribute("Wander") or 0,
+		Seed = base.Position.X % 7 + base.Position.Z % 3,
+		Parts = parts,
+		Nods = nods,
+	}
+end
+-- Turn `offset` about a pivot point (in the figure's local space) by `rot`.
+local function about(pivot: Vector3, rot: CFrame, offset: CFrame): CFrame
+	return CFrame.new(pivot) * rot * CFrame.new(-pivot) * offset
+end
+local function animateResident(r: Resident, t: number)
+	local s = t + r.Seed * 3
+	if r.Mode == "stand" then
+		-- To and fro along the room: slow at the ends (standing about), turning into
+		-- the direction of the walk.
+		local phase = s * 0.55
+		local x = r.Wander * math.sin(phase)
+		local speed = math.cos(phase) -- -1..1
+		local walking = math.abs(speed)
+		local yaw = math.rad(80) * speed
+		local stride = math.sin(s * 6.5) * math.rad(28) * walking
+		local body = r.Base * CFrame.new(x, 0.08 * walking * math.abs(math.sin(s * 6.5)), 0) * CFrame.Angles(0, yaw, 0)
+		for _, e in r.Parts do
+			local o = e.Offset
+			local name = e.Part.Name
+			local side = if o.Position.X > 0 then 1 else -1
+			local cf = o
+			if name == "Leg" then
+				cf = about(Vector3.new(o.Position.X, 2.7, o.Position.Z), CFrame.Angles(stride * side, 0, 0), o)
+			elseif name == "Arm" then
+				cf = about(Vector3.new(o.Position.X, 4.9, o.Position.Z), CFrame.Angles(-stride * side * 0.8, 0, 0), o)
+			elseif name == "Head" then
+				cf = o * CFrame.Angles(0, math.rad(20) * math.sin(s * 0.9), 0)
+			end
+			e.Part.CFrame = body * cf
+		end
+	else
+		-- Sitting: every ~11 s one arm comes up (remote, cup), the head looks about.
+		local lift = math.max(0, math.sin(s * 0.57)) ^ 6
+		for _, e in r.Parts do
+			local o = e.Offset
+			local name = e.Part.Name
+			if name == "Arm" and o.Position.X > 0 then
+				local shoulder = Vector3.new(o.Position.X, o.Position.Y + 0.9, o.Position.Z)
+				e.Part.CFrame = r.Base * about(shoulder, CFrame.Angles(math.rad(-75) * lift, 0, 0), o)
+			elseif name == "Head" and not r.Nods then
+				e.Part.CFrame = r.Base * o * CFrame.Angles(math.rad(4) * math.sin(s * 0.4), math.rad(28) * math.sin(s * 0.23), 0)
+			elseif name == "Torso" then
+				e.Part.CFrame = r.Base * o * CFrame.Angles(0, math.rad(3) * math.sin(s * 0.31), 0)
+			end
+		end
+	end
+end
+
 -- House windows (HouseScenes): TV light, blinking and sick lights, the pacing shape
 -- behind the blinds and the resident whose head follows you.
 local tvNext = {}
 RunService.RenderStepped:Connect(function(dt)
 	local t = os.clock()
+	local camPos = workspace.CurrentCamera and workspace.CurrentCamera.CFrame.Position or Vector3.zero
+	for _, m in CollectionService:GetTagged("GM_Resident") do
+		if m:IsA("Model") and m:IsDescendantOf(workspace) then
+			local r = residents[m]
+			if r == nil then
+				r = setupResident(m)
+				residents[m] = r
+				m.AncestryChanged:Connect(function()
+					if not m:IsDescendantOf(workspace) then
+						residents[m] = nil
+					end
+				end)
+			end
+			if r and (r.Base.Position - camPos).Magnitude < 120 then
+				animateResident(r, t)
+			end
+		end
+	end
 	for _, screen in CollectionService:GetTagged("GM_TVFlicker") do
 		local l = screen:FindFirstChild("Light")
 		if l and screen:IsDescendantOf(workspace) and t >= (tvNext[screen] or 0) then

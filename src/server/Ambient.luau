@@ -92,6 +92,39 @@ local function makeRig(name: string, colors)
 			p.Anchored = p.Name == "HumanoidRootPart"
 		end
 	end
+	-- The default R15 head is now a "dynamic head" (MeshPart with FaceControls) that often
+	-- does not draw on the clients' copies: hide it and weld a classic head with a face on.
+	local head = model:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		local faceControls = head:FindFirstChildOfClass("FaceControls")
+		if faceControls then
+			faceControls:Destroy()
+		end
+		head.Transparency = 1
+		local shape = Instance.new("Part")
+		shape.Name = "HeadShape"
+		shape.Size = head.Size
+		shape.CFrame = head.CFrame
+		shape.Color = colors[1]
+		shape.CanCollide = false
+		shape.CanQuery = false
+		shape.CanTouch = false
+		shape.Massless = true
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Head
+		mesh.Scale = Vector3.new(1.15, 1.15, 1.15)
+		mesh.Parent = shape
+		local face = Instance.new("Decal")
+		face.Name = "face"
+		face.Face = Enum.NormalId.Front
+		face.Texture = "rbxasset://textures/face.png"
+		face.Parent = shape
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = head
+		weld.Part1 = shape
+		weld.Parent = shape
+		shape.Parent = model
+	end
 	local hum = model:FindFirstChildOfClass("Humanoid")
 	if hum then
 		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None

@@ -11,7 +11,7 @@
 -- Subtler day-2 versions: twins_far, blink_subtle, frost_light.
 -- Normal scenes: lit_sofa, tv_night, dark, blinds_lit, boarded, lit_kitchen.
 -- Client-side animation runs on tags: GM_TVFlicker (Mode), GM_Blink, GM_SickLight,
--- GM_Pacer (A, B, Period), GM_Watcher (Base).
+-- GM_Pacer (A, B, Period), GM_Watcher (Base), GM_Resident (Base, Mode, Wander).
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -188,13 +188,21 @@ local function figure(b, parent: Instance, h: CFrame, x, z, yaw, pose, look)
 		CollectionService:AddTag(head, "GM_Nod")
 	end
 	m.PrimaryPart = head
+	if look.Alive then
+		-- Ordinary residents move a little (client): sitting ones look around and lift an
+		-- arm now and then, standing ones walk to and fro. The wrong ones stay stiff.
+		m:SetAttribute("Base", h * base)
+		m:SetAttribute("Mode", pose)
+		m:SetAttribute("Wander", if pose == "stand" then 1.8 else 0)
+		CollectionService:AddTag(m, "GM_Resident")
+	end
 	return m, head
 end
 
 local HAIR = { Color3.fromRGB(40, 28, 20), Color3.fromRGB(90, 60, 30), Color3.fromRGB(160, 150, 140), Color3.fromRGB(20, 18, 18), Color3.fromRGB(150, 100, 50) }
 local function lookFor(i: number, salt: number?, nod: boolean?)
 	local n = i * 7 + (salt or 0)
-	return { Skin = pick(SKIN, n), Shirt = pick(SHIRTS, n + 2), Pants = pick(PANTS, n + 1), Hair = pick(HAIR, n + 3), Nod = nod }
+	return { Skin = pick(SKIN, n), Shirt = pick(SHIRTS, n + 2), Pants = pick(PANTS, n + 1), Hair = pick(HAIR, n + 3), Nod = nod, Alive = true }
 end
 
 ---------------------------------------------------------------- furniture
@@ -423,6 +431,7 @@ function SCENES.twins(b, ctx)
 	cabinet(b)
 	ceilingLamp(b, WARM)
 	local look = lookFor(ctx.I, 3)
+	look.Alive = false -- the twins stand perfectly still: part of the hint
 	figure(b, ctx.Folder, ctx.H, WX - 1.5, -2.6, 0, "stand", look)
 	figure(b, ctx.Folder, ctx.H, WX + 1.5, -2.6, 0, "stand", look)
 end
@@ -446,6 +455,7 @@ function SCENES.twins_far(b, ctx)
 	cabinet(b)
 	ceilingLamp(b, WARM, 1.1)
 	local look = lookFor(ctx.I, 5)
+	look.Alive = false -- the twins stand perfectly still: part of the hint
 	figure(b, ctx.Folder, ctx.H, WX - 1.3, 4.6, 0, "stand", look)
 	figure(b, ctx.Folder, ctx.H, WX + 1.3, 4.6, 0, "stand", look)
 end
