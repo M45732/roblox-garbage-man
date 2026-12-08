@@ -1382,7 +1382,7 @@ local function unloadScene(data)
 			e.Part.CFrame = h * e.Rel
 		end
 	end)
-	playAt(hopper, Sounds.Compact, 0.8, 1.4)
+	playAt(hopper, Sounds.Compact, 0.45, 1.4)
 	TweenService:Create(value, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Value = 1 }):Play()
 	-- The load: bags slide out of the mouth and arc onto their places on the heap.
 	local mouth = (pivot * CFrame.new(0, 4.2, 11.5)).Position
@@ -1437,7 +1437,7 @@ local function unloadScene(data)
 		end)
 	end)
 	task.delay(2.5, function()
-		playAt(hopper, Sounds.Compact, 0.5, 0.9)
+		playAt(hopper, Sounds.Compact, 0.3, 0.9)
 		local close = TweenService:Create(value, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Value = 0 })
 		close:Play()
 		close.Completed:Once(function()
@@ -1592,7 +1592,7 @@ FxEvent.OnClientEvent:Connect(function(data)
 		playAt(data.Part, Sounds.Squeak, 0.5, 1)
 		subtitle("[Something skitters away on little legs]", 2.4)
 	elseif kind == "Repaired" then
-		playAt(data.Part, Sounds.Compact, 0.6)
+		playAt(data.Part, Sounds.Compact, 0.35)
 		if data.Covered then
 			subtitle(string.format("[%s patches the compactor — the company pays, and writes it down]", data.By or "You"), 3.4)
 		else
@@ -1650,7 +1650,7 @@ FxEvent.OnClientEvent:Connect(function(data)
 		subtitle(if data.On then "[Truck engine starts]" else "[Truck engine shuts off — silence]", 2.4)
 	elseif kind == "Compact" then
 		slamBlade(data.Part)
-		playAt(data.Part, Sounds.Compact, 1)
+		playAt(data.Part, Sounds.Compact, 0.55)
 		subtitle("[The compactor crushes the load]", 2.6)
 		shake(0.35, 0.35)
 	elseif kind == "Stored" then

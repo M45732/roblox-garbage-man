@@ -34,7 +34,7 @@ local Sounds = {
 }
 
 -- Mixer: SoundGroup name -> volume. The client ducks Ambience while the engine runs.
-Sounds.Groups = { GM_Ambience = 0.7, GM_Effects = 1, GM_Truck = 0.8, GM_Houses = 0.9, GM_Music = 0.6 }
+Sounds.Groups = { GM_Ambience = 0.7, GM_Effects = 1, GM_Truck = 0.8, GM_Houses = 0.9, GM_Music = 0.95 }
 
 -- Long clips are cut to a short window: [id] = { Start = seconds, Length = seconds }.
 Sounds.Trim = {

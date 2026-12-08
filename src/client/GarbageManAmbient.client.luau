@@ -59,7 +59,7 @@ type Figure = {
 	Model: Model,
 	Root: BasePart,
 	Offset: number, -- root height above the ground
-	Parts: { { Part: BasePart, Base: number, Whole: boolean } },
+	Parts: { { Part: BasePart, Base: number } },
 	Decals: { Decal },
 	Walk: AnimationTrack?,
 	Pose: { [Instance]: CFrame }?,
@@ -67,18 +67,17 @@ type Figure = {
 }
 
 local function setAlpha(fig: Figure, a: number)
-	if math.abs(fig.Alpha - a) < 0.01 then
+	-- Small steps are skipped to save work, but never the end points: a figure must end
+	-- up exactly opaque (or hidden). A leftover Transparency like 0.001 makes the dynamic
+	-- R15 head draw its skin see-through, so only the painted face would show.
+	if a ~= fig.Alpha and (a == 0 or a == 1) then
+		-- always apply
+	elseif math.abs(fig.Alpha - a) < 0.01 then
 		return
 	end
 	fig.Alpha = a
 	for _, e in fig.Parts do
-		if e.Whole then
-			-- Dynamic head: Roblox draws it wrongly (see-through) at any Transparency
-			-- between 0 and 1, so it is only ever fully shown or fully hidden.
-			e.Part.Transparency = if a >= 0.5 then 0 else 1
-		else
-			e.Part.Transparency = 1 - (1 - e.Base) * a
-		end
+		e.Part.Transparency = 1 - (1 - e.Base) * a
 	end
 	for _, d in fig.Decals do
 		d.Transparency = 1 - a
@@ -123,13 +122,7 @@ local function makeFigure(rigName: string, scale: number?, faceless: boolean?, p
 				minY = math.min(minY, d.Position.Y - d.Size.Y / 2)
 				d.CastShadow = false
 				local base = partTransparency or d.Transparency
-				-- The default R15 head is a dynamic head (skinned mesh with FaceControls).
-				local dynamicHead = d:IsA("MeshPart") and d:FindFirstChildOfClass("FaceControls") ~= nil
-				if dynamicHead and faceless then
-					-- Its face is painted into the head texture, not a decal: drop the texture.
-					(d :: MeshPart).TextureID = ""
-				end
-				table.insert(parts, { Part = d, Base = base, Whole = dynamicHead })
+				table.insert(parts, { Part = d, Base = base })
 			end
 		elseif d:IsA("Decal") then
 			if faceless then

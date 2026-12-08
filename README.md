@@ -180,7 +180,7 @@ Nach dem Ausstempeln folgt ein kurzes Zwischenspiel („THAT NIGHT…“, 8–12
 
 ## Ton
 
-Alle IDs stehen in `src/shared/Sounds.luau`. Lange Clips werden über `Sounds.Trim` gekürzt. Musik (Build 26, Gruppe `GM_Music`): ein hohler Hintergrundton, leise im Depot und bei der Fahrt, am lautesten am Stopp, und ein sich aufbauender Ton während einer Verfolgung. Quellen: kostenlose Creator-Store-Audios von ProSoundEffects bzw. APMOfficial (von Roblox lizenziert). Der Rückfahrpiepser stammt von Andrewdude302 (öffentlich).
+Alle IDs stehen in `src/shared/Sounds.luau`. Lange Clips werden über `Sounds.Trim` gekürzt. Musik (Build 26, Gruppe `GM_Music`, seit Build 32 auf 0,95 statt 0,6): ein hohler Hintergrundton, leise im Depot und bei der Fahrt, am lautesten am Stopp, und ein sich aufbauender Ton während einer Verfolgung. Quellen: kostenlose Creator-Store-Audios von ProSoundEffects bzw. APMOfficial (von Roblox lizenziert). Der Rückfahrpiepser stammt von Andrewdude302 (öffentlich). Das Pressgeräusch des Müllwagens ist seit Build 32 etwa halb so laut.
 
 ## Struktur
 
@@ -333,4 +333,4 @@ Nur Atmosphäre. Die Figuren sind keine Pickups, verfolgen niemanden und blockie
 
 - **Bewohner in den Häusern bewegen sich:** Wer auf dem Sofa sitzt, schaut sich langsam um und hebt etwa alle 11 s einen Arm (Fernbedienung, Tasse); wer döst, nickt weiter ein. Wer in der Küche steht, geht hin und her, mit schwingenden Armen und Beinen. Das läuft nur auf dem Client und nur im Umkreis von 120 Studs um die Kamera.
 - **Steif bleiben:** der schwarze Schatten hinter den Jalousien (läuft wie bisher), der blasse Starrende (nur der Kopf folgt dir) und die Zwillinge. Dass sie sich als Einzige nicht rühren, ist ein zusätzlicher Hinweis.
-- **Passanten-Köpfe (Build 31):** Die Roblox-Standardfigur hat einen Dynamic Head. Roblox zeichnet ihn durchsichtig, sobald seine Transparency zwischen 0 und 1 liegt, und genau das passierte beim Ein- und Ausblenden der Passanten (und dauerhaft beim halb durchsichtigen Mädchen). Der Kopf wird jetzt nur ganz gezeigt oder ganz versteckt; Körper und Kleidung blenden weiter weich. Den gesichtslosen Gestalten (zu groß, Beobachter, Mädchen) wird die Gesichtstextur des Kopfes genommen.
+- **Passanten ohne Kopf, aber mit Gesicht (behoben in Build 32):** Beim Einblenden blieben die Figuren auf einer winzigen Rest-Transparency stehen (z. B. 0,001), weil kleine Schritte übersprungen wurden. Beim Dynamic Head der Roblox-Standardfigur reicht das, damit die Haut durchsichtig wird und nur das aufgemalte Gesicht bleibt. Jetzt endet das Ein- und Ausblenden immer genau bei 0 bzw. 1.

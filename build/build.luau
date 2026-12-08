@@ -730,7 +730,7 @@ local Sounds = {
 }
 
 -- Mixer: SoundGroup name -> volume. The client ducks Ambience while the engine runs.
-Sounds.Groups = { GM_Ambience = 0.7, GM_Effects = 1, GM_Truck = 0.8, GM_Houses = 0.9, GM_Music = 0.6 }
+Sounds.Groups = { GM_Ambience = 0.7, GM_Effects = 1, GM_Truck = 0.8, GM_Houses = 0.9, GM_Music = 0.95 }
 
 -- Long clips are cut to a short window: [id] = { Start = seconds, Length = seconds }.
 Sounds.Trim = {
@@ -9652,7 +9652,7 @@ local function unloadScene(data)
 			e.Part.CFrame = h * e.Rel
 		end
 	end)
-	playAt(hopper, Sounds.Compact, 0.8, 1.4)
+	playAt(hopper, Sounds.Compact, 0.45, 1.4)
 	TweenService:Create(value, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Value = 1 }):Play()
 	-- The load: bags slide out of the mouth and arc onto their places on the heap.
 	local mouth = (pivot * CFrame.new(0, 4.2, 11.5)).Position
@@ -9707,7 +9707,7 @@ local function unloadScene(data)
 		end)
 	end)
 	task.delay(2.5, function()
-		playAt(hopper, Sounds.Compact, 0.5, 0.9)
+		playAt(hopper, Sounds.Compact, 0.3, 0.9)
 		local close = TweenService:Create(value, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Value = 0 })
 		close:Play()
 		close.Completed:Once(function()
@@ -9862,7 +9862,7 @@ FxEvent.OnClientEvent:Connect(function(data)
 		playAt(data.Part, Sounds.Squeak, 0.5, 1)
 		subtitle("[Something skitters away on little legs]", 2.4)
 	elseif kind == "Repaired" then
-		playAt(data.Part, Sounds.Compact, 0.6)
+		playAt(data.Part, Sounds.Compact, 0.35)
 		if data.Covered then
 			subtitle(string.format("[%s patches the compactor — the company pays, and writes it down]", data.By or "You"), 3.4)
 		else
@@ -9920,7 +9920,7 @@ FxEvent.OnClientEvent:Connect(function(data)
 		subtitle(if data.On then "[Truck engine starts]" else "[Truck engine shuts off — silence]", 2.4)
 	elseif kind == "Compact" then
 		slamBlade(data.Part)
-		playAt(data.Part, Sounds.Compact, 1)
+		playAt(data.Part, Sounds.Compact, 0.55)
 		subtitle("[The compactor crushes the load]", 2.6)
 		shake(0.35, 0.35)
 	elseif kind == "Stored" then
@@ -11056,7 +11056,7 @@ type Figure = {
 	Model: Model,
 	Root: BasePart,
 	Offset: number, -- root height above the ground
-	Parts: { { Part: BasePart, Base: number, Whole: boolean } },
+	Parts: { { Part: BasePart, Base: number } },
 	Decals: { Decal },
 	Walk: AnimationTrack?,
 	Pose: { [Instance]: CFrame }?,
@@ -11064,18 +11064,17 @@ type Figure = {
 }
 
 local function setAlpha(fig: Figure, a: number)
-	if math.abs(fig.Alpha - a) < 0.01 then
+	-- Small steps are skipped to save work, but never the end points: a figure must end
+	-- up exactly opaque (or hidden). A leftover Transparency like 0.001 makes the dynamic
+	-- R15 head draw its skin see-through, so only the painted face would show.
+	if a ~= fig.Alpha and (a == 0 or a == 1) then
+		-- always apply
+	elseif math.abs(fig.Alpha - a) < 0.01 then
 		return
 	end
 	fig.Alpha = a
 	for _, e in fig.Parts do
-		if e.Whole then
-			-- Dynamic head: Roblox draws it wrongly (see-through) at any Transparency
-			-- between 0 and 1, so it is only ever fully shown or fully hidden.
-			e.Part.Transparency = if a >= 0.5 then 0 else 1
-		else
-			e.Part.Transparency = 1 - (1 - e.Base) * a
-		end
+		e.Part.Transparency = 1 - (1 - e.Base) * a
 	end
 	for _, d in fig.Decals do
 		d.Transparency = 1 - a
@@ -11120,13 +11119,7 @@ local function makeFigure(rigName: string, scale: number?, faceless: boolean?, p
 				minY = math.min(minY, d.Position.Y - d.Size.Y / 2)
 				d.CastShadow = false
 				local base = partTransparency or d.Transparency
-				-- The default R15 head is a dynamic head (skinned mesh with FaceControls).
-				local dynamicHead = d:IsA("MeshPart") and d:FindFirstChildOfClass("FaceControls") ~= nil
-				if dynamicHead and faceless then
-					-- Its face is painted into the head texture, not a decal: drop the texture.
-					(d :: MeshPart).TextureID = ""
-				end
-				table.insert(parts, { Part = d, Base = base, Whole = dynamicHead })
+				table.insert(parts, { Part = d, Base = base })
 			end
 		elseif d:IsA("Decal") then
 			if faceless then
