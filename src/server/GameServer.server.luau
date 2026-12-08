@@ -2,7 +2,8 @@
 -- of secured finds, the wallet and the scanners, and validates every action (phase,
 -- active find, distance, carrier, duplicates, money, battery). Clients only display.
 -- Co-op for up to Layout.MaxCrew (2) players: the first two players are the crew and
--- share the truck, the wallet, the scanners and their charges. Anyone beyond that
+-- share the truck, the wallet and the scanners (each carries their own copies with their
+-- own batteries). Anyone beyond that
 -- watches. Whoever lifts a pickup carries it and decides on it. Run memory only.
 -- Outside the truck a fear meter climbs (dark, anomalies, alone); full = a breakdown.
 -- If something followed you home last night and was not countered, it now hunts you
@@ -116,7 +117,19 @@ local finds = {} -- [stop] = record from FindModels.Spawn
 -- Run memory: survives day changes, reset by a new game. Shared by the crew.
 local wallet = 0
 local owned = {} -- [scannerId] = true
-local charges = {} -- [scannerId] = charges left today
+-- Devices: every crew member carries their own copy of each scanner the crew owns, with
+-- its own battery (cells, one per scan, refilled each morning). The device bar has
+-- slot 1 for the torch and the rest for the scanners picked at the equipment locker.
+local cells = {} -- [player] = { [scannerId] = cells left today }
+local loadout = {} -- [player] = { scannerId, ... } carried in slot order
+local beltOwned = false -- the crew bought the utility belt (one more slot each)
+local function slotCount(): number
+	return ScannerCatalog.BaseSlots + (if beltOwned then ScannerCatalog.Belt.Slots else 0)
+end
+local function playerCells(player: Player)
+	cells[player] = cells[player] or {}
+	return cells[player]
+end
 local dayStart = { Wallet = 0, Owned = {}, Heap = { Stage = 0, Bags = 0 }, Load = nil :: any, Strikes = {} } -- restored by Replay
 local runLog = {} -- [day] = { Secured, Anomalies, Pay } of the last clock-out of that day
 local nightReveal = {} -- [day] = quarantine list of that day, shown as true forms overnight
@@ -135,7 +148,8 @@ local repairDue = 0 -- cost of this morning's repair (0 = nothing to fix)
 -- The night at home (HomeCatalog): what followed the crew home, what they countered.
 local home = {
 	Threats = {} :: { string }, -- variants, in HomeCatalog.Order
-	Countered = {} :: { [string]: boolean },
+	Countered = {} :: { [string]: boolean }, -- active threats that were countered
+	Bought = {} :: { [string]: boolean }, -- every action bought tonight (cures and decoys)
 	EndsAt = 0, -- server time when they fall asleep anyway
 	Spent = 0,
 	Ending = false,
@@ -357,7 +371,16 @@ local function snapshot()
 		Settlement = state.Settlement,
 		Wallet = wallet,
 		Owned = owned,
-		Charges = charges,
+		BeltOwned = beltOwned,
+		Slots = slotCount(),
+		-- Per crew member (by UserId): carried scanners and their battery cells.
+		Equip = (function()
+			local t = {}
+			for _, p in crew do
+				t[tostring(p.UserId)] = { Loadout = loadout[p] or {}, Cells = playerCells(p) }
+			end
+			return t
+		end)(),
 		ShopOpen = shopOpen(),
 		ShopToday = dayCfg.ShopOpen == true,
 		Crew = crewNames(),
@@ -457,6 +480,9 @@ local function refreshPrompts()
 	end
 	world.ClockPrompt.Enabled = phase == "Return"
 	world.ShopPrompt.Enabled = shopOpen()
+	if world.EquipLockerPrompt then
+		world.EquipLockerPrompt.Enabled = phase == "Depot" or phase == "Intro"
+	end
 	if world.ShopStatus then
 		world.ShopStatus.Text = if not dayCfg.ShopOpen then "CLOSED TONIGHT" elseif shopOpen() then "OPEN — BEFORE YOUR ROUTE" else "CLOSED UNTIL TOMORROW"
 		world.ShopStatus.TextColor3 = if shopOpen() then Color3.fromRGB(140, 220, 140) else Color3.fromRGB(220, 120, 90)
@@ -517,7 +543,30 @@ local function scannerTools(player: Player)
 	return found
 end
 
--- Make a crew member's tools match the crew's `owned` / `charges`.
+-- Keep a player's loadout valid (owned, unique, fits the belt) and fill free slots
+-- with owned scanners in catalog order.
+local function fillLoadout(player: Player)
+	local room = slotCount() - 1
+	local list, seen = {}, {}
+	for _, id in loadout[player] or {} do
+		if owned[id] and not seen[id] and #list < room then
+			table.insert(list, id)
+			seen[id] = true
+		end
+	end
+	for _, id in ScannerCatalog.Order do
+		if #list >= room then
+			break
+		end
+		if owned[id] and not seen[id] then
+			table.insert(list, id)
+			seen[id] = true
+		end
+	end
+	loadout[player] = list
+end
+
+-- Make a crew member's tools match their loadout and batteries.
 local function syncTools(player: Player?)
 	if not player then
 		return
@@ -528,24 +577,27 @@ local function syncTools(player: Player?)
 	end
 	local have = scannerTools(player)
 	local member = crewIndex(player) ~= nil
+	local carry = {}
+	for _, id in (if member then loadout[player] else nil) or {} do
+		carry[id] = true
+	end
 	for id, tool in have do
-		if not owned[id] or not member then
+		if not carry[id] or not owned[id] then
 			tool:Destroy()
 		end
 	end
 	if not member then
 		return
 	end
-	for _, id in ScannerCatalog.Order do
-		if owned[id] then
-			local item = ScannerCatalog.Items[id]
-			local charge = charges[id] or 0
-			local tool = have[id]
-			if tool and tool.Parent then
-				Scanners.SetCharge(tool, item, charge)
-			else
-				Scanners.Build(item, charge).Parent = backpack
-			end
+	local mine = playerCells(player)
+	for _, id in loadout[player] or {} do
+		local item = ScannerCatalog.Items[id]
+		local charge = mine[id] or 0
+		local tool = have[id]
+		if tool and tool.Parent then
+			Scanners.SetCharge(tool, item, charge)
+		else
+			Scanners.Build(item, charge).Parent = backpack
 		end
 	end
 end
@@ -1180,6 +1232,7 @@ end
 startHome = function(result, threats: { string })
 	home.Threats = threats
 	home.Countered = {}
+	home.Bought = {}
 	home.Spent = 0
 	home.Ending = false
 	home.Result = result
@@ -1189,6 +1242,7 @@ startHome = function(result, threats: { string })
 	for _, v in threats do
 		HomeNight.Activate(v)
 	end
+	HomeNight.OpenAll()
 	local sleep = HomeNight.SleepPrompt()
 	if sleep then
 		sleep.Enabled = true
@@ -1219,23 +1273,29 @@ function Actions.Counter(player: Player, variant: string)
 	if not state or state.Phase ~= "Home" or home.Ending then
 		return rejected("Counter", "phase")
 	end
-	local threat = HomeCatalog.Threats[variant]
-	if not threat or not table.find(home.Threats, variant) or home.Countered[variant] then
-		return rejected("Counter", "nothing to counter")
+	-- Every action is on offer, whether anything is there or not (decoys included); only
+	-- the right cure for a threat that is really in the house counts.
+	local action = typeof(variant) == "string" and HomeCatalog.Action(variant)
+	if not action or home.Bought[variant] then
+		return rejected("Counter", "nothing to buy")
 	end
 	local station = HomeNight.Station(variant)
 	if not station or not near(player, station, 10) then
 		return rejected("Counter", "too far")
 	end
-	if wallet < threat.Price then
-		FxEvent:FireClient(player, { Kind = "HomeNoMoney", Price = threat.Price, Wallet = wallet, Cure = threat.Cure })
+	if wallet < action.Price then
+		FxEvent:FireClient(player, { Kind = "HomeNoMoney", Price = action.Price, Wallet = wallet, Cure = action.Cure })
 		return rejected("Counter", "not enough money")
 	end
-	wallet -= threat.Price
-	home.Spent += threat.Price
-	home.Countered[variant] = true
+	wallet -= action.Price
+	home.Spent += action.Price
+	home.Bought[variant] = true
+	if HomeCatalog.Threats[variant] and table.find(home.Threats, variant) then
+		home.Countered[variant] = true
+	end
 	HomeNight.Counter(variant)
-	fx("HomeCountered", { Variant = variant, Part = station, By = player.DisplayName, Done = threat.Done, Price = threat.Price })
+	-- Neutral feedback: whether it helped shows only in the house (the signs stop).
+	fx("HomeCountered", { Variant = variant, Part = station, By = player.DisplayName, Done = action.Cure .. ": done.", Price = action.Price })
 	broadcast()
 	return true
 end
@@ -1358,8 +1418,8 @@ function Actions.ClockOut(player: Player)
 	return true, result
 end
 
--- Scan a pickup with one of the crew's scanners: the bag the player faces (outlined on
--- their screen), any undecided one in range. ChargesPerDay per night, shared by the crew.
+-- Scan a pickup with one of your scanners: the bag you face (outlined on your screen),
+-- else any undecided one in range. Uses one cell of that scanner's battery (your own).
 function Actions.Scan(player: Player, scannerId: string, aimed: Instance?)
 	if not isCrew(player) then
 		return rejected("Scan", "not in the crew")
@@ -1368,10 +1428,11 @@ function Actions.Scan(player: Player, scannerId: string, aimed: Instance?)
 	if not item then
 		return rejected("Scan", "unknown scanner")
 	end
-	if not owned[scannerId] then
-		return rejected("Scan", "not owned")
+	if not owned[scannerId] or not table.find(loadout[player] or {}, scannerId) then
+		return rejected("Scan", "not carried")
 	end
-	if (charges[scannerId] or 0) <= 0 then
+	local mine = playerCells(player)
+	if (mine[scannerId] or 0) <= 0 then
 		FxEvent:FireClient(player, { Kind = "ScanEmpty", Scanner = scannerId })
 		return rejected("Scan", "battery empty")
 	end
@@ -1409,11 +1470,11 @@ function Actions.Scan(player: Player, scannerId: string, aimed: Instance?)
 		FxEvent:FireClient(player, { Kind = "ScanNothing", Scanner = scannerId })
 		return rejected("Scan", "no pickup in range")
 	end
-	charges[scannerId] -= 1
-	syncAllTools()
+	mine[scannerId] -= 1
+	syncTools(player)
 	local positive = rec.Entry.Kind == item.Detects
 	-- Both crew members see the reading; the scanning player's name goes along.
-	fx("Scan", { Scanner = scannerId, Positive = positive, Part = rec.Bag, By = player.DisplayName, ById = player.UserId, Left = charges[scannerId] })
+	fx("Scan", { Scanner = scannerId, Positive = positive, Part = rec.Bag, By = player.DisplayName, ById = player.UserId, Left = mine[scannerId] })
 	broadcast()
 	return true, positive
 end
@@ -1436,7 +1497,8 @@ function Actions.Buy(player: Player, scannerId: string)
 	if not isCrew(player) then
 		return rejected("Buy", "not in the crew")
 	end
-	local item = typeof(scannerId) == "string" and ScannerCatalog.Items[scannerId]
+	local isBelt = scannerId == ScannerCatalog.Belt.Id
+	local item = if isBelt then ScannerCatalog.Belt elseif typeof(scannerId) == "string" then ScannerCatalog.Items[scannerId] else nil
 	if not item then
 		return rejected("Buy", "unknown item")
 	end
@@ -1446,17 +1508,65 @@ function Actions.Buy(player: Player, scannerId: string)
 	if not near(player, world.ShopCounter) then
 		return rejected("Buy", "too far from the counter")
 	end
-	if owned[scannerId] then
+	if (isBelt and beltOwned) or (not isBelt and owned[scannerId]) then
 		return rejected("Buy", "already owned")
 	end
 	if wallet < item.Price then
 		return rejected("Buy", "not enough money")
 	end
 	wallet -= item.Price
-	owned[scannerId] = true
-	charges[scannerId] = ScannerCatalog.ChargesPerDay
+	if isBelt then
+		beltOwned = true
+	else
+		owned[scannerId] = true
+		for _, p in crew do
+			playerCells(p)[scannerId] = ScannerCatalog.ChargesPerDay
+		end
+	end
+	for _, p in crew do
+		fillLoadout(p)
+	end
 	syncAllTools()
 	fx("Bought", { Scanner = scannerId, Part = world.ShopCounter, By = player.DisplayName })
+	broadcast()
+	return true
+end
+
+-- The equipment locker in the depot: pick which scanners go into the device bar (before
+-- the route only). `ids` in slot order; must be owned, unique and fit the belt.
+function Actions.OpenLocker(player: Player)
+	if not isCrew(player) or not world.EquipLocker or not near(player, world.EquipLocker, 12) then
+		return rejected("OpenLocker", "too far")
+	end
+	FxEvent:FireClient(player, { Kind = "Locker" })
+	return true
+end
+
+function Actions.SetLoadout(player: Player, ids: any)
+	if not isCrew(player) then
+		return rejected("SetLoadout", "not in the crew")
+	end
+	if not state or (state.Phase ~= "Depot" and state.Phase ~= "Intro") then
+		return rejected("SetLoadout", "only before the route")
+	end
+	if not world.EquipLocker or not near(player, world.EquipLocker, 14) then
+		return rejected("SetLoadout", "too far from the locker")
+	end
+	if typeof(ids) ~= "table" then
+		return rejected("SetLoadout", "bad list")
+	end
+	local list, seen = {}, {}
+	for _, id in ids do
+		if typeof(id) == "string" and owned[id] and not seen[id] then
+			table.insert(list, id)
+			seen[id] = true
+		end
+	end
+	if #list > slotCount() - 1 then
+		return rejected("SetLoadout", "too many")
+	end
+	loadout[player] = list
+	syncTools(player)
 	broadcast()
 	return true
 end
@@ -2440,15 +2550,19 @@ local function startDay(dayNumber: number)
 	dayStart = {
 		Wallet = wallet,
 		Owned = table.clone(owned),
+		Belt = beltOwned,
 		Heap = table.clone(heap),
 		Load = { Bags = load.Bags, Kinds = table.clone(load.Kinds), Stuck = 0 },
 		Strikes = table.clone(strikes),
 	}
-	table.clear(charges)
-	for id in owned do
-		charges[id] = ScannerCatalog.ChargesPerDay
-	end
+	-- Every battery is full again in the morning (each player's own scanners and torch).
 	for _, p in Players:GetPlayers() do
+		local mine = playerCells(p)
+		table.clear(mine)
+		for id in owned do
+			mine[id] = ScannerCatalog.ChargesPerDay
+		end
+		fillLoadout(p)
 		battery[p] = 100
 	end
 	repairDue = repairCost(escapedOn[dayNumber - 1])
@@ -2469,6 +2583,7 @@ function Actions.Replay(player: Player)
 	wallet = dayStart.Wallet
 	strikes = table.clone(dayStart.Strikes or {})
 	owned = table.clone(dayStart.Owned)
+	beltOwned = dayStart.Belt == true
 	-- The heap and the load go back to how they were that morning.
 	heap = table.clone(dayStart.Heap)
 	local l = dayStart.Load or { Bags = 0, Kinds = {}, Stuck = 0 }
@@ -2500,6 +2615,8 @@ function Actions.NewGame(player: Player)
 	end
 	wallet = 0
 	owned = {}
+	beltOwned = false
+	table.clear(loadout)
 	table.clear(runLog)
 	table.clear(nightReveal)
 	table.clear(escapedOn)
@@ -2531,6 +2648,11 @@ end)
 world.ShopPrompt.Triggered:Connect(function(p)
 	Actions.OpenShop(p)
 end)
+if world.EquipLockerPrompt then
+	world.EquipLockerPrompt.Triggered:Connect(function(p)
+		Actions.OpenLocker(p)
+	end)
+end
 unloadPrompt.Triggered:Connect(function(p)
 	Actions.Unload(p)
 end)
@@ -2725,6 +2847,8 @@ RequestEvent.OnServerEvent:Connect(function(player, what, arg)
 		end
 	elseif what == "Torch" then
 		Actions.Torch(player)
+	elseif what == "Loadout" then
+		Actions.SetLoadout(player, arg)
 	elseif what == "Sleep" then
 		Actions.Sleep(player)
 	elseif what == "Database" then
@@ -2732,7 +2856,11 @@ RequestEvent.OnServerEvent:Connect(function(player, what, arg)
 	end
 end)
 
-for variant in HomeCatalog.Threats do
+local homeActions = table.clone(HomeCatalog.Order)
+for _, id in HomeCatalog.DecoyOrder do
+	table.insert(homeActions, id)
+end
+for _, variant in homeActions do
 	local pp = HomeNight.Prompt(variant)
 	if pp then
 		pp.Triggered:Connect(function(p)
@@ -2792,6 +2920,13 @@ local function joinCrew(player: Player)
 	end
 	table.insert(crew, player)
 	battery[player] = battery[player] or 100
+	local mine = playerCells(player)
+	for id in owned do
+		if mine[id] == nil then
+			mine[id] = ScannerCatalog.ChargesPerDay
+		end
+	end
+	fillLoadout(player)
 	if state then
 		task.spawn(function()
 			if not player.Character then
@@ -2851,6 +2986,8 @@ Players.PlayerRemoving:Connect(function(player)
 	end
 	torchOn[player] = nil
 	battery[player] = nil
+	cells[player] = nil
+	loadout[player] = nil
 	local _, hum = rootOf(player)
 	if hum then
 		truck:Forget(hum)
@@ -2881,6 +3018,7 @@ Players.PlayerRemoving:Connect(function(player)
 		runId += 1
 		wallet = 0
 		owned = {}
+		beltOwned = false
 		table.clear(runLog)
 		table.clear(nightReveal)
 		table.clear(escapedOn)
@@ -3006,6 +3144,9 @@ if IS_STUDIO then
 				-- (`act HomeNow shadow cold`), the day's settlement as it stands.
 				local threats = {}
 				for k = 2, #args do
+					if not HomeCatalog.Threats[args[k]] then
+						return false, "unknown threat: " .. tostring(args[k])
+					end
 					table.insert(threats, args[k])
 				end
 				local result = state.Settlement or state:BuildSettlement()
@@ -3032,6 +3173,23 @@ if IS_STUDIO then
 				setFear(p, tonumber(args[1]) or 0)
 			end
 			return p:GetAttribute("GM_Fear"), p:GetAttribute("GM_Down"), p:GetAttribute("GM_Battery")
+		elseif cmd == "own" then
+			-- `own ghost`, `own belt`: give the crew a device without the shop.
+			if args[1] == "belt" then
+				beltOwned = true
+			elseif args[1] and ScannerCatalog.Items[args[1]] then
+				owned[args[1]] = true
+				for _, p in crew do
+					playerCells(p)[args[1]] = ScannerCatalog.ChargesPerDay
+				end
+			end
+			for _, p in crew do
+				fillLoadout(p)
+			end
+			syncAllTools()
+			broadcast()
+			local p = actor()
+			return HttpService:JSONEncode({ Slots = slotCount(), Loadout = loadout[p], Cells = playerCells(p) })
 		elseif cmd == "breakdown" then
 			-- `breakdown shadow` = hunted by that threat; `breakdown` alone = as the day has it;
 			-- `breakdown none` = no haunt (blackout).

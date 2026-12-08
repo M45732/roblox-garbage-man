@@ -1,6 +1,8 @@
 -- HomeNight: switches the house (WorldBuilder.buildHome) for the night at home.
 -- Every threat (HomeCatalog) has a station with a CurePrompt, sign parts (HomeSign)
 -- and a looping sound while active, and done parts (HomeDone) once it was countered.
+-- Decoys (HomeCatalog.Decoys) are stations too; buying one only changes how it looks
+-- (HomeDone shown, HomeUndo hidden). All stations are on offer every night.
 -- It also puts the true forms of uncountered threats on the scare stage below.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -29,6 +31,7 @@ local home: Instance? = nil
 local stations = {} -- [variant] = station part
 local signs = {} -- [variant] = { parts }
 local dones = {} -- [variant] = { parts }
+local undos = {} -- [id] = { parts shown until the action was bought }
 local sounds = {} -- [variant] = Sound
 local scares = {} -- spawned true forms
 
@@ -46,6 +49,7 @@ function HomeNight.Setup(folder: Instance)
 	table.clear(stations)
 	table.clear(signs)
 	table.clear(dones)
+	table.clear(undos)
 	for _, d in folder:GetDescendants() do
 		if d:IsA("BasePart") then
 			local v = d:GetAttribute("HomeStation")
@@ -62,6 +66,19 @@ function HomeNight.Setup(folder: Instance)
 				dones[v] = dones[v] or {}
 				table.insert(dones[v], d)
 			end
+			v = d:GetAttribute("HomeUndo")
+			if v then
+				undos[v] = undos[v] or {}
+				table.insert(undos[v], d)
+			end
+		end
+	end
+	for id, action in HomeCatalog.Decoys do
+		local st = stations[id]
+		local pp = st and st:FindFirstChild("CurePrompt") :: ProximityPrompt?
+		if pp then
+			pp.ActionText = string.format("%s ($%d)", action.Cure, action.Price)
+			pp.HoldDuration = action.Hold or 0.8
 		end
 	end
 	for variant, threat in HomeCatalog.Threats do
@@ -128,13 +145,27 @@ end
 
 -- Everything calm: no signs, no sounds, nothing countered, prompts off. Morning light off
 -- unless `dawn` (the wake-up view).
+local function allIds(): { string }
+	local ids = {}
+	for id in HomeCatalog.Threats do
+		table.insert(ids, id)
+	end
+	for id in HomeCatalog.Decoys do
+		table.insert(ids, id)
+	end
+	return ids
+end
+
 function HomeNight.Reset(dawn: boolean?)
-	for variant in HomeCatalog.Threats do
+	for _, variant in allIds() do
 		for _, p in signs[variant] or {} do
 			show(p, false)
 		end
 		for _, p in dones[variant] or {} do
 			show(p, false)
+		end
+		for _, p in undos[variant] or {} do
+			show(p, true)
 		end
 		if sounds[variant] then
 			sounds[variant]:Stop()
@@ -167,7 +198,7 @@ function HomeNight.SetDawn(on: boolean)
 	end
 end
 
--- A threat shows itself: signs on, sound on, its prompt on.
+-- A threat shows itself: signs on, sound on.
 function HomeNight.Activate(variant: string)
 	for _, p in signs[variant] or {} do
 		show(p, true)
@@ -180,9 +211,15 @@ function HomeNight.Activate(variant: string)
 	elseif variant == "radioactive" then
 		setWater(true)
 	end
-	local pp = HomeNight.Prompt(variant)
-	if pp then
-		pp.Enabled = true
+end
+
+-- Every station is on offer (threat cures and decoys alike).
+function HomeNight.OpenAll()
+	for _, id in allIds() do
+		local pp = HomeNight.Prompt(id)
+		if pp then
+			pp.Enabled = true
+		end
 	end
 end
 
@@ -193,6 +230,9 @@ function HomeNight.Counter(variant: string)
 	end
 	for _, p in dones[variant] or {} do
 		show(p, true)
+	end
+	for _, p in undos[variant] or {} do
+		show(p, false)
 	end
 	if sounds[variant] then
 		sounds[variant]:Stop()
@@ -210,7 +250,7 @@ end
 
 -- Going to sleep: every prompt off, every sound off.
 function HomeNight.Silence()
-	for variant in HomeCatalog.Threats do
+	for _, variant in allIds() do
 		if sounds[variant] then
 			sounds[variant]:Stop()
 		end

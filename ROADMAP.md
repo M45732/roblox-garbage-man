@@ -1,6 +1,6 @@
 # Roadmap — Garbage Man: Do Not Compact
 
-Stand: 07.12.2026, Build 23, Branch `ring-road`. Entscheidungen mit Datum stehen in [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md), alle Anomalien in [ANOMALIEN.md](ANOMALIEN.md).
+Stand: 08.12.2026, Build 33, Branch `ring-road`. Entscheidungen mit Datum stehen in [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md), alle Anomalien in [ANOMALIEN.md](ANOMALIEN.md).
 
 Status: ✅ fertig · 🔧 in Arbeit / offen · 💡 Idee · ⛔ ausgeschlossen (nur nach ausdrücklicher Freigabe)
 
@@ -19,6 +19,7 @@ Status: ✅ fertig · 🔧 in Arbeit / offen · 💡 Idee · ⛔ ausgeschlossen 
 | Datenbank 07.12. | PC mit Incident-Datenbank (Depot + zuhause), Abenddämmerung im Depot, Heckschild neu | ✅ (Build 25, Branch `ring-road`) |
 | Verfolgung 07.12. | Zusammenbruch mit Verfolgung oder Blackout, Jumpscare, Wiederbeleben, Aufwachen im Depot, 3 Verwarnungen = Game over, Einsteigen mit Countdown, Verfolgerkamera für alle, gelbe Lichter, Scanner mit 3 Ladungen und Umriss, Musik | ✅ (Build 26, Branch `ring-road`) |
 | Karten 07.12. | Hausnummern 1–10 in Fahrtrichtung, PC-Datenbank als blätterbare Anomalie-Karten (Controller), Flutlichtmasten in der Deponie | ✅ (Build 27/28, Branch `ring-road`) |
+| Geräte & Haus 08.12. | Geräteleiste mit Batterie pro Gerät, Spind, Utility Belt, Untertitel-Schalter, kompaktes Handy-HUD, Haus mit zwei Etagen und Keller, Lockvögel zuhause | ✅ (Build 33, Branch `ring-road`) |
 
 ## Als Nächstes (Vorschlag, Reihenfolge offen)
 

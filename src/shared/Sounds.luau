@@ -31,6 +31,12 @@ local Sounds = {
 	-- Music (ProSoundEffects tonal beds, looped)
 	Music = "rbxassetid://9114228148", -- eerie metallic swirling tone, hollow: the night outside
 	ChaseMusic = "rbxassetid://9114226992", -- eerie metallic tone that builds: something follows you
+	-- The house at night (ProSoundEffects)
+	Creak = "rbxassetid://9114496277", -- floor creaks, slow, somewhat reverberant room
+	Creak2 = "rbxassetid://9114493757", -- floor creaks, stress
+	Thud = "rbxassetid://9113479759", -- body fall on carpet: a low thud from another room
+	DoorBang = "rbxassetid://9114748191", -- a door bouncing against the wall, rattling
+	Drip = "rbxassetid://9120526794", -- single drops into a tin bucket, slow (cellar, looped)
 }
 
 -- Mixer: SoundGroup name -> volume. The client ducks Ambience while the engine runs.

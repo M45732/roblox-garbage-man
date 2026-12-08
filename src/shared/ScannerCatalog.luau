@@ -48,6 +48,25 @@ ScannerCatalog.Items = {
 	},
 }
 
+-- Battery cells per scanner and player per night: each scan uses one. Every crew member
+-- carries their own copy of every scanner the crew bought, with its own battery.
 ScannerCatalog.ChargesPerDay = 3
+
+-- Device bar: slot 1 always holds the torch, the others the scanners you carry. Which
+-- scanners go in is picked at the equipment locker in the depot before the route.
+ScannerCatalog.BaseSlots = 3
+ScannerCatalog.Belt = {
+	Id = "belt",
+	Name = "Utility Belt",
+	Price = 50,
+	Slots = 1, -- extra device slot for everyone in the crew
+	Color = Color3.fromRGB(120, 86, 50),
+	Screen = Color3.fromRGB(240, 200, 120),
+	Blurb = "One more device slot for everyone in the crew.",
+	Examples = "Carry three scanners instead of two.",
+}
+
+-- Short names for the device bar.
+ScannerCatalog.Short = { geiger = "GEIGER", ghost = "GHOST", frequency = "FREQ", scale = "SCALE", torch = "TORCH" }
 
 return ScannerCatalog

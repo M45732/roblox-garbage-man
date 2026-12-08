@@ -402,10 +402,18 @@ Layout.GhostSwingHinge = CFrame.new(-6, 8, 0)
 -- Lifted a little: its floors must not share a plane with the baseplate below (flicker).
 Layout.Home = CFrame.new(Layout.P(-260, 0.3, -80))
 Layout.HomeComputer = Layout.Home * CFrame.lookAt(Vector3.new(-6.7, 0, 4.9), Vector3.new(0, 0, 4.9)) -- bedroom desk
--- Where the crew stands when they get home at night (bedroom, facing the door).
+-- Where the crew stands when they get home at night (just inside the front door,
+-- looking down the dark hallway).
 Layout.HomeStarts = {
-	Layout.Home * CFrame.lookAt(Vector3.new(-3, 3, -3.5), Vector3.new(8, 3, -3.5)),
-	Layout.Home * CFrame.lookAt(Vector3.new(-3, 3, -0.5), Vector3.new(8, 3, -3.5)),
+	Layout.Home * CFrame.lookAt(Vector3.new(11, 3, 18.4), Vector3.new(11, 3, 6)),
+	Layout.Home * CFrame.lookAt(Vector3.new(12.6, 3, 16.8), Vector3.new(11, 3, 6)),
+}
+-- Morning shot in the upstairs bedroom (camera from/to, start and end of the move).
+Layout.HomeWake = {
+	From = Layout.Home * CFrame.new(13, 12, 13),
+	To = Layout.Home * CFrame.new(16.5, 12.6, 3),
+	From2 = Layout.Home * CFrame.new(13, 13, 12),
+	To2 = Layout.Home * CFrame.new(15.5, 14.2, 3),
 }
 -- The scare stage below the house (WorldBuilder.buildHome): slot k for the k-th scare.
 function Layout.ScareBase(k: number): CFrame
@@ -421,6 +429,8 @@ Layout.Window = { FrontX = 30, ZMin = -43, ZMax = 1, Slots = 10, ShelfTop = 3 }
 Layout.WindowLook = Layout.P(30, 3, (Layout.Window.ZMin + Layout.Window.ZMax) / 2)
 Layout.TimeClock = Layout.P(29.6, 3.6, 4)
 Layout.ShopSpot = CFrame.lookAt(Layout.P(-12.5, 3, 8), Layout.P(-17, 3, 8))
+-- Equipment locker beside the supply counter (base on the floor, facing the yard +X).
+Layout.EquipLocker = CFrame.lookAt(Layout.P(-19.6, 0, 15.8), Layout.P(-10, 0, 15.8))
 
 function Layout.SlotZ(k: number): number
 	local w = Layout.Window

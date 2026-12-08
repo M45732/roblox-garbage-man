@@ -219,7 +219,7 @@ Nur in Studio gibt es zum Debuggen `ServerStorage.GMDebug` (BindableFunction). B
 
 ## Nacht zuhause (Build 18)
 
-- **Ablauf:** Nach Feierabend (oder einem Blackout) und der Nachtsequenz wird die Crew wirklich nach Hause teleportiert. Das Haus hat Schlafzimmer, Flur, Bad und Wohnzimmer mit Küchenecke.
+- **Ablauf:** Nach Feierabend (oder einem Blackout) und der Nachtsequenz wird die Crew wirklich nach Hause teleportiert. Das Haus hat Schlafzimmer, Flur, Bad und Wohnzimmer mit Küchenecke (ab Build 33 zwei Etagen und Keller, siehe unten).
 - **Was nach Hause folgt:** jede Anomalie des Tages, die verdichtet oder verpasst wurde. Gesicherte bleiben in der Quarantäne. Jede zeigt sich in einem Raum und hat ein Gegenmittel, das Geld kostet.
 - **Tragegeräusche:** Ein getragener Sack raschelt beim Laufen. Normaler Müll klappert zusätzlich (Dosen, Flaschen), Anomalien rascheln nur.
 - **HUD:** Rechts steht die Liste der Anomalien mit Zeichen, Raum, Gegenmittel und Preis, dazu ein Countdown (100 s).
@@ -334,3 +334,19 @@ Nur Atmosphäre. Die Figuren sind keine Pickups, verfolgen niemanden und blockie
 - **Bewohner in den Häusern bewegen sich:** Wer auf dem Sofa sitzt, schaut sich langsam um und hebt etwa alle 11 s einen Arm (Fernbedienung, Tasse); wer döst, nickt weiter ein. Wer in der Küche steht, geht hin und her, mit schwingenden Armen und Beinen. Das läuft nur auf dem Client und nur im Umkreis von 120 Studs um die Kamera.
 - **Steif bleiben:** der schwarze Schatten hinter den Jalousien (läuft wie bisher), der blasse Starrende (nur der Kopf folgt dir) und die Zwillinge. Dass sie sich als Einzige nicht rühren, ist ein zusätzlicher Hinweis.
 - **Passanten ohne Kopf, aber mit Gesicht (behoben in Build 32):** Beim Einblenden blieben die Figuren auf einer winzigen Rest-Transparency stehen (z. B. 0,001), weil kleine Schritte übersprungen wurden. Beim Dynamic Head der Roblox-Standardfigur reicht das, damit die Haut durchsichtig wird und nur das aufgemalte Gesicht bleibt. Jetzt endet das Ein- und Ausblenden immer genau bei 0 bzw. 1.
+
+## Geräteleiste, Spind und neues Haus (Build 33)
+
+- **Geräteleiste statt Roblox-Rucksack:** unten in der Mitte 3 Plätze. Platz 1 ist immer die Taschenlampe, die anderen Plätze füllt man im Depot am **Spind** („Pick equipment“, neben der Theke) mit gekauften Scannern. Der **Utility Belt** im Shop ($50) gibt einen vierten Platz.
+  - Wechseln: Tasten 1–4, Platz antippen oder Steuerkreuz links/rechts.
+  - **Batterie pro Gerät und pro Spieler:** Jeder Platz hat ein Batteriesymbol mit 3 Zellen. 3 = grün, 2 = gelb, 1 = rot, leer = grau und der Platz wird dunkel. Ein Scan kostet eine Zelle (3 pro Nacht). Bei der Taschenlampe zeigen die Zellen den Akku in Dritteln, die letzte Zelle blinkt, solange sie an ist.
+- **Untertitel:** Alltagsgeräusche (Luftbremse, Rückfahrwarner, Motor, Presse, Spind) stehen nicht mehr als Text da. Untertitel für Geräusche sind standardmäßig **aus** und lassen sich mit **C** (oder dem CC-Knopf) einschalten. Wichtige Hinweise erscheinen immer.
+- **Kompaktes HUD:** Auf kleinen Bildschirmen (Höhe unter 560) und Touch-Geräten ohne Tastatur ist das Ziel eingeklappt; Antippen klappt es auf. Tipps und Listen sind kürzer.
+- **Das Haus ist größer:** zwei Etagen und ein Keller.
+  - Erdgeschoss: Arbeitszimmer mit PC, Flur mit Haustür, Thermostat und Garderobe, Bad, Wohnzimmer mit Küche. Eine Tür führt ins Treppenhaus.
+  - Obergeschoss: Flur mit Spiegel und Dachluke, Schlafzimmer mit dem Bett (hier endet die Nacht), Kinderzimmer mit Schaukelstuhl und Puppen, Abstellraum.
+  - Keller: Heizkessel, schwingende Glühbirne, Regale, tropfendes Wasser, Sicherungskasten.
+  - Schwache, flackernde Birnen; alle 6–15 s knarrt, poltert oder schlägt irgendwo im Haus eine Tür. Der leere Schaukelstuhl schaukelt.
+  - Man kommt an der Haustür an, aufgewacht wird oben im Schlafzimmer. Zeit zuhause: 150 s.
+- **Was man kaufen muss, steht nicht mehr da:** Alle Stationen sind jede Nacht kaufbar, auch fünf **Lockvögel**, die gegen nichts helfen (Dachluke zunageln $8, Sicherungen zurücksetzen $4, Puppen zur Wand drehen $5, Knoblauch übers Bett $6, Weihwasser auf die Kellertreppe $9). Die Liste rechts zeigt nur noch die **Anzeichen**; was hilft, steht in den Akten am PC. Nach einem Kauf kommt nur „…: done.“. Ob es geholfen hat, sieht man daran, dass das Anzeichen aufhört (in der Liste durchgestrichen: „it stopped“).
+- **Test im Studio:** `GMDebug:Invoke("own", "scanner")` bzw. `("own", "belt")` gibt einen Scanner oder den Gürtel. `act HomeNow` nimmt nur bekannte Bedrohungen an.

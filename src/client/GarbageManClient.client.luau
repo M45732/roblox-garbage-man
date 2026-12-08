@@ -112,6 +112,11 @@ local hint = text(gui, "Hint", {
 })
 maxText(hint, 34)
 
+-- Small screens (phones, consoles at low resolution) get a compact HUD: a one-line
+-- objective (tap it for the full text), one short status line on the right, no route
+-- dots, smaller tips and captions. applyLayout() at the end of the script switches it.
+local compact = false
+local objectiveOpen = false -- compact: the full objective text is shown (tapped)
 local objective = make("Frame", gui, {
 	Name = "Objective",
 	Position = UDim2.new(0, 16, 0, 64),
@@ -409,18 +414,25 @@ make("UIListLayout", shop, { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrde
 text(shop, "Title", { LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 36), Font = Enum.Font.GothamBlack, Text = "SUPPLY COUNTER", TextColor3 = Color3.fromRGB(230, 220, 170) })
 local shopInfo = text(shop, "Info", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 40) })
 maxText(shopInfo, 17)
-local grid = make("Frame", shop, { Name = "Grid", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 2 * 132 + 8), BackgroundTransparency = 1 })
+local grid = make("Frame", shop, { Name = "Grid", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 3 * 132 + 16), BackgroundTransparency = 1 })
 make("UIGridLayout", grid, { CellSize = UDim2.new(0.5, -4, 0, 132), CellPadding = UDim2.new(0, 8, 0, 8), SortOrder = Enum.SortOrder.LayoutOrder })
 local cards = {}
-for order, id in ScannerCatalog.Order do
-	local item = ScannerCatalog.Items[id]
+-- The four scanners and the utility belt (one more device slot for the whole crew).
+local shopItems = {}
+for _, id in ScannerCatalog.Order do
+	table.insert(shopItems, ScannerCatalog.Items[id])
+end
+table.insert(shopItems, ScannerCatalog.Belt)
+for order, item in shopItems do
+	local id = item.Id
+	local isBelt = id == ScannerCatalog.Belt.Id
 	local card = make("Frame", grid, { Name = id, LayoutOrder = order, BackgroundColor3 = Color3.fromRGB(32, 36, 34) })
 	corner(card, 8)
 	pad(card, 8)
 	make("Frame", card, { Name = "Swatch", Size = UDim2.new(0, 6, 1, 0), BackgroundColor3 = item.Color, BorderSizePixel = 0 })
 	local name = text(card, "Name", { Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(1, -70, 0, 22), Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, Text = item.Name })
 	maxText(name, 18)
-	local reads = text(card, "Reads", { Position = UDim2.new(0, 12, 0, 22), Size = UDim2.new(1, -70, 0, 18), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = item.Screen, Text = "Reads: " .. item.Detects })
+	local reads = text(card, "Reads", { Position = UDim2.new(0, 12, 0, 22), Size = UDim2.new(1, -70, 0, 18), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = item.Screen, Text = if isBelt then "Device slots: +1 for everyone" else "Reads: " .. item.Detects })
 	maxText(reads, 14)
 	local blurb = text(card, "Blurb", { Position = UDim2.new(0, 12, 0, 42), Size = UDim2.new(1, -70, 0, 32), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = Color3.fromRGB(190, 190, 180), Text = item.Blurb })
 	maxText(blurb, 13)
@@ -479,13 +491,21 @@ for order, id in ScannerCatalog.Order do
 	end)
 	cards[id] = { Card = card, Buy = buy }
 end
-local shopNote = text(shop, "Note", { LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 20), TextColor3 = Color3.fromRGB(180, 175, 160), Text = "Equip a scanner (1–4 or tap it), then use it next to a pickup." })
+local shopNote = text(shop, "Note", { LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 20), TextColor3 = Color3.fromRGB(180, 175, 160), Text = "Bought scanners go into the equipment locker next door. Pick what you carry there." })
 maxText(shopNote, 14)
 local closeButton = button(shop, "Close", "Close", Color3.fromRGB(90, 90, 100), 5)
 
 ---------------------------------------------------------------- subtitles & sound
+-- Two kinds of lines: hints that matter for the game (always shown) and captions that
+-- only describe a sound (`isSound`), shown only with captions switched on (off by
+-- default; the CC button / C key toggles them). Everyday sounds (engine, brakes,
+-- compactor, lockers) have no line at all.
+local soundCaptions = false
 local subToken = 0
-local function subtitle(msg: string, duration: number?)
+local function subtitle(msg: string, duration: number?, isSound: boolean?)
+	if isSound and not soundCaptions then
+		return
+	end
 	subToken += 1
 	local my = subToken
 	subText.Text = msg
@@ -637,7 +657,7 @@ local function objectiveFor(s): string?
 			return string.format("Something tore the compactor open overnight. Repair it at the truck's rear (%s) before the route.", money(s.RepairDue))
 		end
 		if s.ShopOpen then
-			return "Supply counter is open (left of the yard). Then board the truck at the cab door."
+			return "Supply counter is open (left of the yard); the equipment locker beside it decides what goes on your belt. Then board at the cab door."
 		end
 		if s.Load and s.Load.Bags > 0 then
 			return string.format("Yesterday's load (%d bag%s) is still in the truck: unload it at the rear, or just board the cab door to start the route.", s.Load.Bags, if s.Load.Bags == 1 then "" else "s")
@@ -666,9 +686,9 @@ local function objectiveFor(s): string?
 		return "Walk to the quarantine window. Then clock out at the time clock."
 	elseif s.Phase == "Home" and s.Home and not s.Home.Ending then
 		if #s.Home.Threats == 0 then
-			return "Night at home. Nothing followed you tonight. Go to bed."
+			return "Night at home. Nothing followed you tonight. Go to bed (upstairs)."
 		end
-		return "Night at home. Something followed you: find it, counter it (list on the right), then go to bed."
+		return "Night at home. Something followed you: watch for the signs (right), find what helps against it, then go to bed upstairs."
 	end
 	return nil
 end
@@ -840,10 +860,11 @@ local function closeShop()
 end
 
 local function renderShop(s)
-	shopInfo.Text = string.format("Wallet: %s     %d charges per scanner per night. Each reads only one kind of anomaly.", money(s.Wallet), ScannerCatalog.ChargesPerDay)
+	shopInfo.Text = string.format("Wallet: %s     Each crew member gets their own copy, battery for %d scans a night. Each reads only one kind of anomaly.", money(s.Wallet), ScannerCatalog.ChargesPerDay)
 	for id, c in cards do
-		local item = ScannerCatalog.Items[id]
-		local own = s.Owned and s.Owned[id]
+		local isBelt = id == ScannerCatalog.Belt.Id
+		local item = if isBelt then ScannerCatalog.Belt else ScannerCatalog.Items[id]
+		local own = if isBelt then s.BeltOwned else (s.Owned and s.Owned[id])
 		if own then
 			c.Buy.Text = "Owned"
 			c.Buy.BackgroundColor3 = Color3.fromRGB(70, 74, 72)
@@ -884,14 +905,22 @@ local function render(s)
 	local o = objectiveFor(s)
 	objective.Visible = o ~= nil
 	if o then
-		objText.Text = o
+		if compact and not objectiveOpen then
+			-- First sentence only; tap for the rest.
+			local first = string.match(o, "^(.-[%.%?!:])%s") or o
+			objText.Text = if #first < #o then first .. "  ▸" else o
+		else
+			objText.Text = o
+		end
 	end
 	stopLabel.Visible = s.Phase ~= "Intro" and s.Phase ~= "Complete"
 	walletLabel.Visible = s.Phase ~= "Intro" and s.Phase ~= "Complete"
 	-- Warnings: ● given, ○ left before the company terminates the contract.
 	local given = #(s.Strikes or {})
 	local pips = string.rep("●", given) .. string.rep("○", math.max(0, (s.StrikesMax or 3) - given))
-	walletLabel.Text = string.format('WALLET %s   <font color="%s">WARNINGS %s</font>', money(s.Wallet), if given > 0 then "#ff7a5a" else "#a8a8a8", pips)
+	walletLabel.Text = if compact
+		then string.format('%s  <font color="%s">%s</font>', money(s.Wallet), if given > 0 then "#ff7a5a" else "#a8a8a8", pips)
+		else string.format('WALLET %s   <font color="%s">WARNINGS %s</font>', money(s.Wallet), if given > 0 then "#ff7a5a" else "#a8a8a8", pips)
 	walletLabel.TextColor3 = if (s.Wallet or 0) < 0 then Color3.fromRGB(230, 90, 70) else Color3.fromRGB(150, 220, 150)
 	-- Tutorial tip on arrival, once per stop and run; hidden once the pickup is decided.
 	local tipKey = s.Coach and (tostring(s.RunId) .. ":" .. tostring(s.StopIndex)) or nil
@@ -901,7 +930,7 @@ local function render(s)
 		local my = tipToken
 		tipText.Text = "TIP — " .. s.Coach
 		tipFrame.Visible = true
-		task.delay(14, function()
+		task.delay(if compact then 7 else 14, function()
 			if tipToken == my then
 				tipFrame.Visible = false
 			end
@@ -924,10 +953,17 @@ local function render(s)
 		dots[k] = if k <= done then "●" elseif k == done + 1 then "◉" else "○"
 	end
 	progressLabel.Text = table.concat(dots, " ")
-	progressLabel.Visible = walletLabel.Visible and count > 0
+	progressLabel.Visible = walletLabel.Visible and count > 0 and not compact
 	local names = s.Crew or {}
 	local inCrew = table.find(s.CrewIds or {}, player.UserId) ~= nil
-	crewLabel.Visible = walletLabel.Visible
+	local partnerDown = false
+	for _, id in s.CrewIds or {} do
+		local p = Players:GetPlayerByUserId(id)
+		if p and p ~= player and p:GetAttribute("GM_Down") then
+			partnerDown = true
+		end
+	end
+	crewLabel.Visible = walletLabel.Visible and (not compact or partnerDown)
 	crewLabel.Text = if not inCrew
 		then "WATCHING — the crew is full"
 		elseif #names >= 2 then "CREW: " .. table.concat(names, " + ") .. (function()
@@ -940,7 +976,12 @@ local function render(s)
 			return ""
 		end)()
 		else "CREW: " .. (names[1] or player.DisplayName) .. " (a second player can join)"
-	if s.Phase == "AtStop" then
+	if compact then
+		stopLabel.Text = if s.Phase == "AtStop" then string.format("D%d · %d/%d", s.Day, s.StopIndex, s.StopCount)
+			elseif s.Phase == "Driving" then string.format("D%d · ROAD", s.Day)
+			elseif s.Phase == "Home" then string.format("D%d · HOME", s.Day)
+			else string.format("D%d · DEPOT", s.Day)
+	elseif s.Phase == "AtStop" then
 		stopLabel.Text = string.format("DAY %d · STOP %d/%d", s.Day, s.StopIndex, s.StopCount)
 	elseif s.Phase == "Driving" then
 		stopLabel.Text = string.format("DAY %d · ON THE ROAD", s.Day)
@@ -970,6 +1011,8 @@ local function render(s)
 					c:Destroy()
 				end
 			end
+			-- Only what you notice, not what it is or what helps: that is in the files on
+			-- the PC (and every action in the house can be bought, useful or not).
 			for k, v in s.Home.Threats do
 				local th = HomeCatalog.Threats[v]
 				local ok = s.Home.Countered[v]
@@ -981,18 +1024,21 @@ local function render(s)
 					RichText = true,
 					TextXAlignment = Enum.TextXAlignment.Left,
 					TextColor3 = if ok then Color3.fromRGB(130, 200, 140) else Color3.fromRGB(230, 225, 215),
-					Text = if ok
-						then string.format("✔ <b>%s</b> — countered", th.Name)
-						else string.format('☐ <b>%s</b> · %s<br/><font color="#b8b0a0">%s → %s ($%d)</font>', th.Name, th.Room, th.Sign, th.Cure, th.Price),
+					Text = if ok then string.format('<font color="#8a9a8a"><s>%s</s></font>  it stopped', th.Sign) else "• " .. th.Sign,
 				})
 				maxText(t, 14)
 			end
+			if #s.Home.Threats == 0 then
+				local calm = text(homePanel, "Calm", { LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 20), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(170, 175, 170), Text = "Nothing unusual. So far." })
+				maxText(calm, 14)
+			end
 			local bed = text(homePanel, "Bed", {
 				LayoutOrder = 99,
-				Size = UDim2.new(1, 0, 0, 20),
+				Size = UDim2.new(1, 0, 0, 36),
+				TextWrapped = true,
 				TextXAlignment = Enum.TextXAlignment.Left,
 				TextColor3 = Color3.fromRGB(150, 170, 210),
-				Text = "Bedroom: go to bed when you're done.",
+				Text = "What helps is in the files on the PC (study). Bedroom upstairs: go to bed when you're done.",
 			})
 			maxText(bed, 13)
 		end
@@ -1159,12 +1205,11 @@ local function nightCinematic(data)
 		-- Morning, in bed. Nobody remembers the drive home.
 		TweenService:Create(fade, TweenInfo.new(0.4), { BackgroundTransparency = 0 }):Play()
 		task.wait(0.6)
-		local home = Layout.Home
-		cam.CFrame = CFrame.lookAt((home * CFrame.new(3, 2.6, 5.6)).Position, (home * CFrame.new(1, 3.2, -7)).Position)
+		cam.CFrame = CFrame.lookAt(Layout.HomeWake.From.Position, Layout.HomeWake.To.Position)
 		title.Text = "YOU COME TO AT HOME"
 		fadeText(title, 0, 0.8)
 		TweenService:Create(fade, TweenInfo.new(1.2), { BackgroundTransparency = 1 }):Play()
-		TweenService:Create(cam, TweenInfo.new(3.5, Enum.EasingStyle.Sine), { CFrame = CFrame.lookAt((home * CFrame.new(3, 3.6, 4.6)).Position, (home * CFrame.new(0, 4.5, -7)).Position) }):Play()
+		TweenService:Create(cam, TweenInfo.new(3.5, Enum.EasingStyle.Sine), { CFrame = CFrame.lookAt(Layout.HomeWake.From2.Position, Layout.HomeWake.To2.Position) }):Play()
 		subtitle("[Night. You don't remember how you got home. The shift ended without you.]", 4)
 		task.wait(3.6)
 		fadeText(title, 1, 0.4)
@@ -1323,12 +1368,11 @@ local function homeMorning(data)
 	local cam = workspace.CurrentCamera
 	homePanel.Visible = false
 	cam.CameraType = Enum.CameraType.Scriptable
-	local home = Layout.Home
-	cam.CFrame = CFrame.lookAt((home * CFrame.new(3, 2.6, 5.6)).Position, (home * CFrame.new(1, 3.2, -7)).Position)
+	cam.CFrame = CFrame.lookAt(Layout.HomeWake.From.Position, Layout.HomeWake.To.Position)
 	title.Text = "MORNING"
 	fadeText(title, 0, 0.6)
 	TweenService:Create(fade, TweenInfo.new(1), { BackgroundTransparency = 1 }):Play()
-	TweenService:Create(cam, TweenInfo.new(2.8, Enum.EasingStyle.Sine), { CFrame = CFrame.lookAt((home * CFrame.new(3, 3.6, 4.6)).Position, (home * CFrame.new(0, 4.5, -7)).Position) }):Play()
+	TweenService:Create(cam, TweenInfo.new(2.8, Enum.EasingStyle.Sine), { CFrame = CFrame.lookAt(Layout.HomeWake.From2.Position, Layout.HomeWake.To2.Position) }):Play()
 	if (data.Count or 0) > 0 then
 		subtitle(string.format("[You barely slept. Your nerves will fray faster today (x%.2g).]", data.Shaken or 1), 3)
 	else
@@ -1528,7 +1572,7 @@ FxEvent.OnClientEvent:Connect(function(data)
 		task.spawn(homeScare, data)
 	elseif kind == "HomeSleep" then
 		TweenService:Create(fade, TweenInfo.new(0.9), { BackgroundTransparency = 0 }):Play()
-		subtitle("[The house is quiet. You fall asleep.]", 2)
+		subtitle("[The house is quiet. You fall asleep.]", 2, true)
 	elseif kind == "HomeMorning" then
 		task.spawn(homeMorning, data)
 	elseif kind == "TorchClick" then
@@ -1590,7 +1634,7 @@ FxEvent.OnClientEvent:Connect(function(data)
 		subtitle(if data.Carrier == player.UserId then "[The soggy bag tears as you jump — you drop it]" else "[The soggy bag tears and drops]", 3)
 	elseif kind == "Scuttle" then
 		playAt(data.Part, Sounds.Squeak, 0.5, 1)
-		subtitle("[Something skitters away on little legs]", 2.4)
+		subtitle("[Something skitters away on little legs]", 2.4, true)
 	elseif kind == "Repaired" then
 		playAt(data.Part, Sounds.Compact, 0.35)
 		if data.Covered then
@@ -1600,7 +1644,6 @@ FxEvent.OnClientEvent:Connect(function(data)
 		end
 	elseif kind == "AirBrake" then
 		playAt(data.Part, Sounds.AirBrake, 0.55)
-		subtitle("[Air brakes hiss]", 1.8)
 	elseif kind == "Place" then
 		-- Spawn / restart spot: settle locally (the client owns its character), then aim the camera.
 		task.spawn(function()
@@ -1643,20 +1686,16 @@ FxEvent.OnClientEvent:Connect(function(data)
 		end)
 	elseif kind == "TruckBeep" then
 		beepPattern(data.Part)
-		subtitle("[Reverse beeping — the truck, backing up]", 2.6)
 	elseif kind == "Engine" then
 		playAt(data.Part, if data.On then Sounds.EngineStart else Sounds.EngineStop, 0.8)
 		setEngineLoop(data.On, data.Part)
-		subtitle(if data.On then "[Truck engine starts]" else "[Truck engine shuts off — silence]", 2.4)
 	elseif kind == "Compact" then
 		slamBlade(data.Part)
 		playAt(data.Part, Sounds.Compact, 0.55)
-		subtitle("[The compactor crushes the load]", 2.6)
 		shake(0.35, 0.35)
 	elseif kind == "Stored" then
 		swingLockerDoor(data.Part)
 		playAt(data.Part, Sounds.Lock, 0.8)
-		subtitle("[The quarantine locker clicks shut]", 2.6)
 	elseif kind == "PickUp" then
 		playAt(data.Part, Sounds.PickUp, 0.7)
 	elseif kind == "Heavy" then
@@ -1673,8 +1712,12 @@ FxEvent.OnClientEvent:Connect(function(data)
 		openShop()
 	elseif kind == "Bought" then
 		playAt(data.Part, Sounds.Buy, 0.8)
-		local item = ScannerCatalog.Items[data.Scanner]
-		subtitle(string.format("[%s added to the crew's belts]", item and item.Name or "Scanner"), 2.6)
+		if data.Scanner == ScannerCatalog.Belt.Id then
+			subtitle("[Utility belt: one more device slot for everyone]", 2.6)
+		else
+			local item = ScannerCatalog.Items[data.Scanner]
+			subtitle(string.format("[%s bought — one for each of you, in the equipment locker]", item and item.Name or "Scanner"), 3)
+		end
 	elseif kind == "Scan" then
 		task.spawn(runScan, data)
 	elseif kind == "ScanEmpty" then
@@ -1700,7 +1743,7 @@ task.spawn(function()
 					if (b.Position - root.Position).Magnitude <= range and os.clock() - (lastSound[b] or 0) >= interval then
 						lastSound[b] = os.clock()
 						beepPattern(b)
-						subtitle("[Reverse beeping — from " .. tostring(b:GetAttribute("Source") or "somewhere close") .. "]", 3.2)
+						subtitle("[Reverse beeping — from " .. tostring(b:GetAttribute("Source") or "somewhere close") .. "]", 3.2, true)
 					end
 				end
 			end
@@ -1711,7 +1754,7 @@ task.spawn(function()
 					if (b.Position - root.Position).Magnitude <= range and os.clock() - (lastSound[b] or 0) >= interval then
 						lastSound[b] = os.clock()
 						playAt(b, Sounds[b:GetAttribute("Sound") or ""], 0.8, 4)
-						subtitle(string.format(b:GetAttribute("Text") or "[%s]", tostring(b:GetAttribute("Source") or "somewhere close")), 3.2)
+						subtitle(string.format(b:GetAttribute("Text") or "[%s]", tostring(b:GetAttribute("Source") or "somewhere close")), 3.2, true)
 					end
 				end
 			end
@@ -1766,7 +1809,7 @@ task.spawn(function()
 				if os.clock() - lastCold > 9 then
 					lastCold = os.clock()
 					play2D(Sounds.Cold, 0.5)
-					subtitle("[Your breath fogs. The torch stutters.]", 3)
+					subtitle("[Your breath fogs. The torch stutters.]", 3, true)
 				end
 			else
 				lamp.Brightness = 6
@@ -1946,6 +1989,22 @@ RunService.RenderStepped:Connect(function(dt)
 			local off = phase < 0.6 and math.noise(t * 9, seed) > 0
 			l.Enabled = not off
 			lamp.Material = if off then Enum.Material.SmoothPlastic else Enum.Material.Neon
+		end
+	end
+	-- At home: the empty rocking chair rocks, the cellar bulb swings on its cord.
+	for _, m in CollectionService:GetTagged("GM_Rock") do
+		local pivot, base = m:GetAttribute("RockPivot"), m:GetAttribute("RockBase")
+		if pivot and base and m:IsA("Model") and m:IsDescendantOf(workspace) then
+			local a = math.rad(9) * math.sin(t * 1.6)
+			m:PivotTo(pivot * CFrame.Angles(a, 0, 0) * pivot:ToObjectSpace(base))
+		end
+	end
+	for _, p in CollectionService:GetTagged("GM_Swing") do
+		local pivot, base = p:GetAttribute("SwingPivot"), p:GetAttribute("SwingBase")
+		if pivot and base and p:IsA("BasePart") and p:IsDescendantOf(workspace) then
+			local a = math.rad(7) * math.sin(t * 1.1)
+			local b = math.rad(4) * math.sin(t * 0.7 + 1)
+			p.CFrame = pivot * CFrame.Angles(b, 0, a) * pivot:ToObjectSpace(base)
 		end
 	end
 	-- True forms: ghosts drift up and down, flesh breathes, the mimic's eye blinks.
@@ -2306,7 +2365,7 @@ task.spawn(function()
 					if dist < 28 then
 						m:SetAttribute("Gone", true) -- local only
 						play2D(Sounds.Corrupt, 0.35)
-						subtitle(string.format("[Something from yesterday's load — the %s — was standing there]", string.lower(m:GetAttribute("Name") or "thing")), 3.4)
+						subtitle(string.format("[Something from yesterday's load — the %s — was standing there]", string.lower(m:GetAttribute("Name") or "thing")), 3.4, true)
 						for _, p in m:GetDescendants() do
 							if p:IsA("BasePart") then
 								TweenService:Create(p, TweenInfo.new(0.6), { Transparency = 1 }):Play()
@@ -2366,7 +2425,9 @@ RunService.RenderStepped:Connect(function()
 	nervesFill.Size = UDim2.fromScale(fear / 100, 1)
 	nervesFill.BackgroundColor3 = Color3.fromRGB(200, 160, 90):Lerp(Color3.fromRGB(220, 40, 40), math.clamp((fear - 50) / 50, 0, 1))
 	local bat = player:GetAttribute("GM_Battery") or 100
-	torchLabel.Text = string.format("TORCH %s  %d%%  [L]", if player:GetAttribute("GM_Torch") then "ON" else "OFF", bat)
+	-- The torch lives in the device bar now (slot 1, battery cells); no text line here.
+	torchLabel.Visible = false
+	local _ = bat
 	local intensity = if down then 1 else math.clamp((fear - 45) / 55, 0, 1)
 	vignette.GroupTransparency = 1 - intensity * 0.92
 	heartbeat.Volume = math.clamp((fear - 55) / 45, 0, 1) * 0.9 + (if down then 0.3 else 0)
@@ -2721,5 +2782,448 @@ player.CharacterAdded:Connect(onCharacter)
 if player.Character then
 	task.spawn(onCharacter, player.Character)
 end
+
+---------------------------------------------------------------- the house at night
+-- While the crew is at home the house makes noises somewhere else: creaking floors,
+-- a thud upstairs, a door banging. Never twice from the same spot in a row.
+task.spawn(function()
+	local kinds = { { Sounds.Creak, 0.55 }, { Sounds.Creak2, 0.5 }, { Sounds.Thud, 0.6 }, { Sounds.DoorBang, 0.45 }, { Sounds.Creak, 0.4 } }
+	local last: Instance? = nil
+	while true do
+		task.wait(6 + math.random() * 9)
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if current and current.Phase == "Home" and current.Home and not current.Home.Ending and root then
+			local spots = {}
+			for _, p in CollectionService:GetTagged("GM_HomeNoise") do
+				if p:IsDescendantOf(workspace) and p ~= last and (p.Position - root.Position).Magnitude > 10 and (p.Position - root.Position).Magnitude < 70 then
+					table.insert(spots, p)
+				end
+			end
+			if #spots > 0 then
+				local spot = spots[math.random(#spots)]
+				local k = kinds[math.random(#kinds)]
+				last = spot
+				local snd = playAt(spot, k[1], k[2], 6)
+				if snd then
+					snd.PlaybackSpeed = 0.8 + math.random() * 0.25
+					snd.RollOffMaxDistance = 70
+				end
+				subtitle("[Something creaks in another room]", 2.4, true)
+			end
+		end
+	end
+end)
+
+---------------------------------------------------------------- device bar
+-- Our own bar replaces the Roblox backpack: slot 1 the torch, then the scanners picked
+-- at the equipment locker. Each slot shows a battery with three cells (green 3, yellow 2,
+-- red 1, empty grey and the slot dimmed). Keys 1-4 / tap a slot / D-pad left-right on a
+-- controller; the torch slot switches the torch (L and D-pad up still work).
+task.spawn(function()
+	for _ = 1, 20 do
+		if pcall(function()
+			game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+		end) then
+			break
+		end
+		task.wait(0.5)
+	end
+end)
+
+local CELL_COLORS = { Color3.fromRGB(239, 74, 60), Color3.fromRGB(240, 194, 58), Color3.fromRGB(79, 209, 106) }
+local bar = make("Frame", gui, {
+	Name = "DeviceBar",
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -10),
+	Size = UDim2.new(0, 0, 0, 92),
+	AutomaticSize = Enum.AutomaticSize.X,
+	BackgroundTransparency = 1,
+	Visible = false,
+})
+make("UIListLayout", bar, { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Bottom })
+local barScale = make("UIScale", bar, { Scale = 1 })
+
+type Slot = { Root: TextButton, Name: TextLabel, Key: TextLabel, Cells: { Frame }, Id: string? }
+local slots: { Slot } = {}
+local useSlot: (number) -> () -- defined below
+local function makeSlot(k: number): Slot
+	local root = make("TextButton", bar, {
+		Name = "Slot" .. k,
+		LayoutOrder = k,
+		Size = UDim2.new(0, 64, 0, 86),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+	})
+	local box = make("Frame", root, { Name = "Box", Size = UDim2.new(1, 0, 0, 64), BackgroundColor3 = Color3.fromRGB(20, 26, 22), BackgroundTransparency = 0.15 })
+	corner(box, 8)
+	make("UIStroke", box, { Name = "Edge", Color = Color3.fromRGB(58, 74, 62), Thickness = 2 })
+	local name = text(box, "Name", { Position = UDim2.new(0, 4, 0, 18), Size = UDim2.new(1, -8, 0, 26), Font = Enum.Font.GothamBlack, TextColor3 = Color3.fromRGB(215, 225, 215) })
+	maxText(name, 14)
+	local key = text(box, "Key", { Position = UDim2.new(0, 4, 0, 2), Size = UDim2.new(0, 16, 0, 14), Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(150, 160, 150), Text = tostring(k) })
+	maxText(key, 12)
+	-- Battery: three cells in a case with a nub on the right.
+	local case = make("Frame", root, { Name = "Battery", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, -2, 0, 70), Size = UDim2.new(0, 40, 0, 15), BackgroundTransparency = 1 })
+	make("UIStroke", case, { Color = Color3.fromRGB(150, 158, 152), Thickness = 1.5 })
+	corner(case, 3)
+	make("Frame", root, { Name = "Nub", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 20, 0, 74), Size = UDim2.new(0, 3, 0, 7), BackgroundColor3 = Color3.fromRGB(150, 158, 152), BorderSizePixel = 0 })
+	local cellsList = {}
+	for c = 1, 3 do
+		cellsList[c] = make("Frame", case, { Name = "Cell" .. c, Position = UDim2.new(0, 3 + (c - 1) * 12, 0, 3), Size = UDim2.new(0, 10, 1, -6), BackgroundColor3 = Color3.fromRGB(43, 50, 45), BorderSizePixel = 0 })
+		corner(cellsList[c], 1)
+	end
+	local s: Slot = { Root = root, Name = name, Key = key, Cells = cellsList, Id = nil }
+	root.Activated:Connect(function()
+		useSlot(k)
+	end)
+	return s
+end
+
+local function myEquip()
+	local e = current and current.Equip and current.Equip[tostring(player.UserId)]
+	return e and e.Loadout or {}, e and e.Cells or {}
+end
+
+local function toolFor(id: string): Tool?
+	for _, container in { player.Character, player:FindFirstChildOfClass("Backpack") } do
+		if container then
+			for _, t in container:GetChildren() do
+				if t:IsA("Tool") and t:GetAttribute("ScannerId") == id then
+					return t
+				end
+			end
+		end
+	end
+	return nil
+end
+
+useSlot = function(k: number)
+	local s = slots[k]
+	if not s or not s.Id or not current or current.Phase == "Intro" or current.Phase == "Complete" then
+		return
+	end
+	if s.Id == "torch" then
+		RequestEvent:FireServer("Torch")
+		return
+	end
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	local tool = toolFor(s.Id)
+	if not hum or not tool then
+		return
+	end
+	if tool.Parent == player.Character then
+		hum:UnequipTools()
+	else
+		hum:EquipTool(tool)
+	end
+end
+
+-- Controller: D-pad left/right steps through the scanner slots (and back to none).
+local function cycle(dir: number)
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if not hum then
+		return
+	end
+	local ids = {}
+	for k = 2, #slots do
+		if slots[k].Id then
+			table.insert(ids, k)
+		end
+	end
+	if #ids == 0 then
+		return
+	end
+	local held = player.Character:FindFirstChildOfClass("Tool")
+	local at = 0
+	for i, k in ids do
+		if held and held:GetAttribute("ScannerId") == slots[k].Id then
+			at = i
+		end
+	end
+	local nextAt = (at + dir) % (#ids + 1)
+	if nextAt == 0 then
+		hum:UnequipTools()
+	else
+		useSlot(ids[nextAt])
+	end
+end
+
+local KEYS = { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four }
+ContextActionService:BindAction("GM_Slots", function(_, inputState, input)
+	if inputState ~= Enum.UserInputState.Begin then
+		return Enum.ContextActionResult.Pass
+	end
+	if input.KeyCode == Enum.KeyCode.DPadLeft then
+		cycle(-1)
+	elseif input.KeyCode == Enum.KeyCode.DPadRight then
+		cycle(1)
+	else
+		local k = table.find(KEYS, input.KeyCode)
+		if k then
+			useSlot(k)
+		end
+	end
+	return Enum.ContextActionResult.Sink
+end, false, Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.DPadLeft, Enum.KeyCode.DPadRight)
+
+local function paintCells(s: Slot, n: number, blink: boolean)
+	local color = CELL_COLORS[math.clamp(n, 1, 3)]
+	for c = 1, 3 do
+		local on = c <= n and not (blink and n == 1 and (os.clock() % 0.6) < 0.3)
+		s.Cells[c].BackgroundColor3 = if on then color else Color3.fromRGB(43, 50, 45)
+	end
+end
+
+RunService.Heartbeat:Connect(function()
+	local s = current
+	local show = s ~= nil and s.Phase ~= "Intro" and s.Phase ~= "Complete" and s.Phase ~= "Home" and s.Phase ~= "Night" and table.find(s.CrewIds or {}, player.UserId) ~= nil
+	bar.Visible = show
+	if not show then
+		return
+	end
+	local count = s.Slots or 3
+	while #slots < count do
+		table.insert(slots, makeSlot(#slots + 1))
+	end
+	local loadout, cellsLeft = myEquip()
+	local held = player.Character and player.Character:FindFirstChildOfClass("Tool")
+	local heldId = held and held:GetAttribute("ScannerId")
+	for k, slot in slots do
+		slot.Root.Visible = k <= count
+		local id = if k == 1 then "torch" else loadout[k - 1]
+		slot.Id = id
+		local box = slot.Root:FindFirstChild("Box") :: Frame
+		local edge = box:FindFirstChild("Edge") :: UIStroke
+		local n, active = 0, false
+		if id == "torch" then
+			n = math.ceil((player:GetAttribute("GM_Battery") or 0) / 33.34)
+			active = player:GetAttribute("GM_Torch") == true
+			slot.Name.Text = ScannerCatalog.Short.torch
+		elseif id then
+			n = cellsLeft[id] or 0
+			active = heldId == id
+			slot.Name.Text = ScannerCatalog.Short[id] or string.upper(id)
+		else
+			slot.Name.Text = "—"
+		end
+		local item = id and ScannerCatalog.Items[id]
+		slot.Name.TextColor3 = if item then item.Screen elseif id == "torch" then Color3.fromRGB(255, 235, 180) else Color3.fromRGB(90, 100, 92)
+		edge.Color = if active then Color3.fromRGB(255, 230, 140) elseif id then Color3.fromRGB(58, 74, 62) else Color3.fromRGB(40, 46, 42)
+		edge.Thickness = if active then 3 else 2
+		box.BackgroundTransparency = if id and n == 0 then 0.6 else 0.15
+		slot.Name.TextTransparency = if id and n == 0 then 0.55 else 0
+		paintCells(slot, if id then n else 0, id == "torch" and active)
+		local bat = slot.Root:FindFirstChild("Battery") :: Frame
+		bat.Visible = id ~= nil
+		local nub = slot.Root:FindFirstChild("Nub") :: Frame
+		nub.Visible = id ~= nil
+	end
+end)
+
+---------------------------------------------------------------- equipment locker
+local locker = make("Frame", gui, {
+	Name = "Locker",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.new(0, 560, 0, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
+	BackgroundColor3 = Color3.fromRGB(18, 22, 24),
+	BackgroundTransparency = 0.05,
+	Visible = false,
+})
+corner(locker, 12)
+pad(locker, 16)
+local lockerScale = make("UIScale", locker, { Scale = 1 })
+make("UIListLayout", locker, { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center })
+text(locker, "Title", { LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 32), Font = Enum.Font.GothamBlack, Text = "EQUIPMENT LOCKER", TextColor3 = Color3.fromRGB(240, 200, 70) })
+local lockerInfo = text(locker, "Info", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 36), TextColor3 = Color3.fromRGB(200, 205, 200) })
+maxText(lockerInfo, 16)
+local lockerGrid = make("Frame", locker, { Name = "Grid", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 120), BackgroundTransparency = 1 })
+make("UIGridLayout", lockerGrid, { CellSize = UDim2.new(0.25, -6, 0, 120), CellPadding = UDim2.new(0, 8, 0, 8), SortOrder = Enum.SortOrder.LayoutOrder })
+local lockerButtons = make("Frame", locker, { Name = "Buttons", LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 50), BackgroundTransparency = 1 })
+make("UIListLayout", lockerButtons, { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder })
+local lockerSave = button(lockerButtons, "Save", "Take these", Color3.fromRGB(60, 140, 70), 1)
+local lockerClose = button(lockerButtons, "Close", "Close", Color3.fromRGB(90, 90, 100), 2)
+local picked: { string } = {}
+local lockerCards = {}
+local function renderLocker()
+	local s = current
+	if not s then
+		return
+	end
+	local room = (s.Slots or 3) - 1
+	lockerInfo.Text = string.format("Pick up to %d scanner%s for your belt (slot 1 is always the torch). %s", room, if room == 1 then "" else "s", if s.BeltOwned then "" else "The utility belt at the counter adds a slot.")
+	for order, id in ScannerCatalog.Order do
+		local item = ScannerCatalog.Items[id]
+		local c = lockerCards[id]
+		if not c then
+			c = make("TextButton", lockerGrid, { Name = id, LayoutOrder = order, BackgroundColor3 = Color3.fromRGB(32, 36, 38), Text = "", AutoButtonColor = true })
+			corner(c, 8)
+			make("UIStroke", c, { Name = "Edge", Color = Color3.fromRGB(60, 66, 70), Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+			make("Frame", c, { Name = "Swatch", Position = UDim2.new(0, 8, 0, 8), Size = UDim2.new(1, -16, 0, 6), BackgroundColor3 = item.Color, BorderSizePixel = 0 })
+			local n = text(c, "Name", { Position = UDim2.new(0, 6, 0, 20), Size = UDim2.new(1, -12, 0, 36), Font = Enum.Font.GothamBold, Text = item.Name })
+			maxText(n, 15)
+			local r = text(c, "Reads", { Position = UDim2.new(0, 6, 0, 58), Size = UDim2.new(1, -12, 0, 20), TextColor3 = item.Screen, Text = item.Detects })
+			maxText(r, 13)
+			local st = text(c, "State", { Position = UDim2.new(0, 6, 1, -30), Size = UDim2.new(1, -12, 0, 22), Font = Enum.Font.GothamBold })
+			maxText(st, 14)
+			c.Activated:Connect(function()
+				local s2 = current
+				if not s2 or not (s2.Owned and s2.Owned[id]) then
+					return
+				end
+				local at = table.find(picked, id)
+				if at then
+					table.remove(picked, at)
+				elseif #picked < (s2.Slots or 3) - 1 then
+					table.insert(picked, id)
+				end
+				renderLocker()
+			end)
+			lockerCards[id] = c
+		end
+		local own = s.Owned and s.Owned[id]
+		local on = table.find(picked, id) ~= nil
+		local st = c:FindFirstChild("State") :: TextLabel
+		st.Text = if not own then "NOT BOUGHT" elseif on then "ON THE BELT" else "IN THE LOCKER"
+		st.TextColor3 = if not own then Color3.fromRGB(150, 110, 100) elseif on then Color3.fromRGB(120, 230, 140) else Color3.fromRGB(190, 190, 180)
+		local edge = c:FindFirstChild("Edge") :: UIStroke
+		edge.Color = if on then Color3.fromRGB(120, 230, 140) else Color3.fromRGB(60, 66, 70)
+		c.BackgroundTransparency = if own then 0 else 0.5
+	end
+end
+local function closeLocker()
+	locker.Visible = false
+	if GuiService.SelectedObject and GuiService.SelectedObject:IsDescendantOf(locker) then
+		GuiService.SelectedObject = nil
+	end
+end
+local function openLocker()
+	local loadout = myEquip()
+	picked = table.clone(loadout)
+	renderLocker()
+	locker.Visible = true
+	task.defer(fitPanel, locker, lockerScale)
+	if UserInputService.GamepadEnabled then
+		GuiService.SelectedObject = lockerCards[ScannerCatalog.Order[1]]
+	end
+end
+lockerSave.Activated:Connect(function()
+	RequestEvent:FireServer("Loadout", picked)
+	closeLocker()
+end)
+lockerClose.Activated:Connect(closeLocker)
+FxEvent.OnClientEvent:Connect(function(data)
+	if data.Kind == "Locker" then
+		openLocker()
+	end
+end)
+-- Walking away closes it.
+task.spawn(function()
+	while true do
+		task.wait(0.4)
+		if locker.Visible then
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			local world = workspace:FindFirstChild("GarbageManWorld")
+			local lk = world and world:FindFirstChild("Depot") and world.Depot:FindFirstChild("SupplyCounter")
+			lk = lk and lk:FindFirstChild("EquipLocker")
+			if not root or not lk or (root.Position - lk.Position).Magnitude > 16 or (current and current.Phase ~= "Depot" and current.Phase ~= "Intro") then
+				closeLocker()
+			end
+		end
+	end
+end)
+
+---------------------------------------------------------------- captions toggle
+-- CC button (and the C key): sound captions on or off. Hints always show.
+local ccButton = make("TextButton", gui, {
+	Name = "Captions",
+	AnchorPoint = Vector2.new(1, 1),
+	Position = UDim2.new(1, -12, 1, -12),
+	Size = UDim2.new(0, 44, 0, 28),
+	BackgroundColor3 = Color3.fromRGB(20, 22, 26),
+	BackgroundTransparency = 0.2,
+	Font = Enum.Font.GothamBold,
+	TextSize = 14,
+	TextColor3 = Color3.fromRGB(150, 150, 150),
+	Text = "CC",
+})
+corner(ccButton, 6)
+local ccStroke = make("UIStroke", ccButton, { Color = Color3.fromRGB(80, 80, 86), Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+local function setCaptions(on: boolean)
+	soundCaptions = on
+	ccButton.TextColor3 = if on then Color3.fromRGB(255, 230, 140) else Color3.fromRGB(150, 150, 150)
+	ccStroke.Color = if on then Color3.fromRGB(255, 230, 140) else Color3.fromRGB(80, 80, 86)
+end
+setCaptions(false)
+ccButton.Activated:Connect(function()
+	setCaptions(not soundCaptions)
+	subtitle(if soundCaptions then "[Sound captions on]" else "[Sound captions off]", 1.6)
+end)
+ContextActionService:BindAction("GM_Captions", function(_, inputState)
+	if inputState == Enum.UserInputState.Begin then
+		setCaptions(not soundCaptions)
+		subtitle(if soundCaptions then "[Sound captions on]" else "[Sound captions off]", 1.6)
+	end
+	return Enum.ContextActionResult.Pass
+end, false, Enum.KeyCode.C)
+
+---------------------------------------------------------------- layout (normal / compact)
+-- Compact on phones (touch without keyboard) and on short screens.
+local function setMax(label: TextLabel, n: number)
+	local c = label:FindFirstChildOfClass("UITextSizeConstraint")
+	if c then
+		c.MaxTextSize = n
+	end
+end
+-- Tap (click) the objective on a small screen to read all of it.
+local objectiveTap = make("TextButton", objective, { Name = "Tap", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 5 })
+local function applyLayout()
+	local vp = workspace.CurrentCamera.ViewportSize
+	local was = compact
+	compact = vp.Y < 560 or (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)
+	local c = compact
+	local open = c and objectiveOpen
+	objective.Position = if c then UDim2.new(0, 12, 0, 52) else UDim2.new(0, 16, 0, 64)
+	objective.Size = if c then UDim2.new(0.46, 0, 0, if open then 70 else 30) else UDim2.new(0.44, 0, 0, 60)
+	setMax(objText, if c then 13 else 20)
+	objectiveTap.Visible = c
+	stopLabel.Position = if c then UDim2.new(1, -12, 0, 52) else UDim2.new(1, -16, 0, 64)
+	stopLabel.Size = if c then UDim2.new(0, 160, 0, 20) else UDim2.new(0, 230, 0, 30)
+	setMax(stopLabel, if c then 15 else 20)
+	walletLabel.Position = if c then UDim2.new(1, -12, 0, 72) else UDim2.new(1, -16, 0, 96)
+	walletLabel.Size = if c then UDim2.new(0, 160, 0, 18) else UDim2.new(0, 330, 0, 24)
+	setMax(walletLabel, if c then 14 else 18)
+	crewLabel.Position = if c then UDim2.new(1, -12, 0, 90) else UDim2.new(1, -16, 0, 122)
+	crewLabel.Size = if c then UDim2.new(0, 200, 0, 16) else UDim2.new(0, 260, 0, 20)
+	nerves.Position = if c then UDim2.new(0, 12, 0, if open then 128 else 88) else UDim2.new(0, 16, 0, 132)
+	nerves.Size = if c then UDim2.new(0, 160, 0, 20) else UDim2.new(0, 230, 0, 40)
+	tipFrame.Position = if c then UDim2.new(0.5, 0, 0, 118) else UDim2.new(0.5, 0, 0, 136)
+	tipFrame.Size = if c then UDim2.new(0.52, 0, 0, 38) else UDim2.new(0.6, 0, 0, 56)
+	setMax(tipText, if c then 13 else 18)
+	subFrame.Position = if c then UDim2.new(0.5, 0, 1, -96) else UDim2.new(0.5, 0, 1, -140)
+	subFrame.Size = if c then UDim2.new(0.66, 0, 0, 30) else UDim2.new(0.72, 0, 0, 42)
+	setMax(subText, if c then 15 else 22)
+	readout.Position = if c then UDim2.new(0.5, 0, 1, -132) else UDim2.new(0.5, 0, 1, -192)
+	readout.Size = if c then UDim2.new(0, 260, 0, 56) else UDim2.new(0, 340, 0, 74)
+	leavingText.Position = if c then UDim2.new(0.5, 0, 0, 160) else UDim2.new(0.5, 0, 0, 96)
+	leavingText.Size = if c then UDim2.new(0.5, 0, 0, 24) else UDim2.new(0.6, 0, 0, 34)
+	barScale.Scale = if c then 0.75 else 1
+	ccButton.AnchorPoint = Vector2.new(1, 0)
+	ccButton.Position = if c then UDim2.new(1, -12, 0, 110) else UDim2.new(1, -16, 0, 172)
+	if was ~= compact and current then
+		render(current)
+	end
+end
+objectiveTap.Activated:Connect(function()
+	objectiveOpen = not objectiveOpen
+	applyLayout()
+	if current then
+		render(current)
+	end
+end)
+applyLayout()
+workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(applyLayout)
+UserInputService.LastInputTypeChanged:Connect(applyLayout)
 
 RequestEvent:FireServer("Sync")

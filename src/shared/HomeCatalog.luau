@@ -5,7 +5,7 @@
 -- their nerves fray faster the next day.
 local HomeCatalog = {}
 
-HomeCatalog.Seconds = 100 -- time at home before you fall asleep anyway
+HomeCatalog.Seconds = 150 -- time at home before you fall asleep anyway (bigger house)
 HomeCatalog.ShakenPerThreat = 0.25 -- next day's fear rate +25% per threat left active
 HomeCatalog.ShakenMax = 2
 
@@ -50,9 +50,9 @@ HomeCatalog.Threats = {
 	},
 	duplicate = {
 		Name = "DOPPELGANGER",
-		Room = "Hallway",
+		Room = "Upstairs corridor",
 		Station = "Mirror",
-		Sign = "Your reflection in the hallway mirror is a second too slow.",
+		Sign = "Your reflection in the mirror upstairs is a second too slow.",
 		Cure = "Cover the mirror with a sheet",
 		Done = "The mirror is covered. Nobody looks back.",
 		Price = 8,
@@ -89,5 +89,22 @@ HomeCatalog.Threats = {
 
 -- Fixed order for the HUD list.
 HomeCatalog.Order = { "shadow", "cold", "beeper", "radio", "duplicate", "heavy", "radioactive", "runner" }
+
+-- Things you can buy at home that help against nothing. Every station (threat cures
+-- and these) is always on offer, so what to buy is never handed to you: the signs say
+-- what is there, the files on the PC say what helps.
+HomeCatalog.Decoys = {
+	hatch = { Cure = "Nail the attic hatch shut", Done = "The hatch is nailed shut. Something above goes quiet for a moment.", Price = 8 },
+	fuses = { Cure = "Reset the fuse box", Done = "The fuses click. The bulbs keep flickering.", Price = 4 },
+	dolls = { Cure = "Turn the dolls to the wall", Done = "The dolls face the wall now.", Price = 5 },
+	garlic = { Cure = "Hang garlic over the bed", Done = "Garlic over the bed. It smells, at least.", Price = 6 },
+	holywater = { Cure = "Sprinkle holy water on the cellar stairs", Done = "The steps are wet. Nothing hisses.", Price = 9 },
+}
+HomeCatalog.DecoyOrder = { "hatch", "fuses", "dolls", "garlic", "holywater" }
+
+-- Any purchasable action at home: a threat's cure or a decoy.
+function HomeCatalog.Action(id: string)
+	return HomeCatalog.Threats[id] or HomeCatalog.Decoys[id]
+end
 
 return HomeCatalog

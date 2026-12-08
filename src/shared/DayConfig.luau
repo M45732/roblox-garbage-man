@@ -55,7 +55,7 @@ DayConfig.Days = {
 		Bay = { Label = "BAY 3", Corrupt = "BAY 13" },
 		ShopOpen = true,
 		Stops = {
-			{ Find = "heavy_bag", Container = "curb", Number = "1", Corrupt = "13", Scene = "twins_far", Coach = "Scanners: pick one with 1-4, then face a bag and click. Each reads one kind of wrong, three charges per night for the whole crew." },
+			{ Find = "heavy_bag", Container = "curb", Number = "1", Corrupt = "13", Scene = "twins_far", Coach = "Scanners sit in your device bar (keys 2-4, tap them, or D-pad left/right). Face a bag and click. Each reads one kind of wrong; its battery holds three scans a night." },
 			{ Kind = "playground", Find = "doubled_bag", Container = "bin", Number = "Playground" },
 			{ Find = "glowing_bag", Container = "curb", Number = "2", Corrupt = "13", Scene = "green" },
 			{ Find = "squeaky_bag", Container = "bin", Number = "3", Corrupt = "13", Scene = "blinds_lit" },

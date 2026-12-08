@@ -20,7 +20,7 @@ Quellen der Werte: `src/shared/FindCatalog.luau`, `ScannerCatalog.luau`, `HomeCa
 | Bag with a cold spot | `cold` | Spectral → **Ghost Scanner** | Die Taschenlampe stottert, der Atem wird sichtbar, kalter Nebel am Beutel. | Bleicher Beobachter (`stare`) oder Frost am Fenster (`frost_light`) | **FROST WRAITH**: dünne Eisgestalt, weiße Augen, Eiszapfen | Frost am Wohnzimmerfenster, Wind (Wohnzimmer) | **Heizung hochdrehen** am Thermostat im Flur ($12) |
 | Bag imitating the reverse beeper | `beeper` | Electronic → **Frequency Scanner** ($45) | Piept wie der Rückfahrwarner des Trucks. | Licht blinkt im Piep-Takt (`blink`, an Tag 2 schwächer: `blink_subtle`) | **MIMIC**: Tonne mit Zähnen und blinkendem rotem Auge | Etwas im Schlafzimmer piept nach (Schlafzimmer) | **White-Noise-Maschine** auf der Kommode ($10) |
 | Bag broadcasting static | `radio` | Electronic → **Frequency Scanner** | Funkrauschen aus einer Tonne ohne Radio. | Fernseher zeigt Schnee (`static_tv`) | **STATIC HEAD**: Gestalt mit rauschendem Fernseher als Kopf | Der Fernseher geht von selbst an, Rauschen und eine Stimme (Wohnzimmer) | **Fernseher in Alufolie wickeln** ($6) |
-| Bag that stayed in the bin | `duplicate` | Duplicate → **Mass Scale** ($40) | Nach dem Anheben liegt derselbe Beutel noch in der Tonne. Gesichert kopiert er sich noch einmal, wenn man ans Glas tritt. | Zwei Bewohner, die exakt gleich aussehen (`twins`) | **DOPPELGANGER**: Müllmann im eigenen Overall, ohne Gesicht | Das Spiegelbild im Flurspiegel ist eine Sekunde zu langsam (Flur) | **Spiegel mit Laken abdecken** ($8) |
+| Bag that stayed in the bin | `duplicate` | Duplicate → **Mass Scale** ($40) | Nach dem Anheben liegt derselbe Beutel noch in der Tonne. Gesichert kopiert er sich noch einmal, wenn man ans Glas tritt. | Zwei Bewohner, die exakt gleich aussehen (`twins`) | **DOPPELGANGER**: Müllmann im eigenen Overall, ohne Gesicht | Das Spiegelbild im Spiegel oben ist eine Sekunde zu langsam (oberer Flur) | **Spiegel mit Laken abdecken** ($8) |
 | Bag that weighs double | `heavy` | Duplicate → **Mass Scale** | Wiegt wie zwei Beutel; man läuft langsam (Tempo 7 statt 16). | Zwillinge weiter hinten im Raum (`twins_far`) | **FLESH MASS**: atmender Fleischklumpen mit einem Auge | Etwas atmet unter dem Bett, rotes Glühen (Schlafzimmer) | **Exorzismus**: Kerzen anzünden, 4 s halten ($25) |
 | Bag with a faint glow | `radioactive` | Radioactive → **Geiger Counter** ($55) | Schwaches grünes Leuchten, ab und zu. | Raum in krankem Grün (`green`) | **TOXIC WASTE**: leckendes Fass, leuchtende Pfütze | Badewanne leuchtet grün, ein Geigerzähler tickt (Bad) | **Jodtabletten** aus dem Medizinschrank ($15) |
 | Bag that ran away on legs | `runner` | Living → **kein Scanner** | Hat Beine und flieht, sobald jemand näher als 13 Studs kommt. Im Lichtkegel der Taschenlampe erstarrt er. Nach 4 Fluchten ist er müde. | – (liegt im Hinterhof) | **SCUTTLER** | Trippeln in den Küchenwänden (Küche) | **Falle stellen** vor dem Lüftungsgitter ($10) |
@@ -110,7 +110,9 @@ Jeder Scanner hat **drei Ladungen pro Tag für die ganze Crew** (Build 26). Mit 
 ## Nacht zuhause
 
 - Es folgt nur, was **verdichtet** oder **verpasst** wurde. Gleiche Varianten zählen nur einmal.
-- Zeit zuhause: 100 Sekunden, danach schläft man von selbst ein.
+- Zeit zuhause: 150 Sekunden, danach schläft man von selbst ein.
+- Alle Stationen sind jede Nacht kaufbar, auch wenn dort nichts ist. Dazu kommen fünf **Lockvögel** ohne Wirkung: Dachluke zunageln ($8, oberer Flur), Sicherungen zurücksetzen ($4, Keller), Puppen zur Wand drehen ($5, Kinderzimmer), Knoblauch übers Bett ($6, Schlafzimmer), Weihwasser auf die Kellertreppe ($9). Die HUD-Liste zeigt nur die Anzeichen.
+- Räume ab Build 33: Bett, Ritualbuch und White-Noise-Maschine im Schlafzimmer oben, Spiegel im oberen Flur, Fernseher und Falle im Wohnzimmer, Thermostat und Haustür im Flur unten, Medizinschrank im Bad.
 - Gegenmittel gehen nicht ins Minus. Wer das Geld nicht hat, kann das Gegenmittel nicht nehmen.
 - Was beim Einschlafen noch aktiv ist, springt dich an (Jumpscare). Am nächsten Tag steigt die Angst-Leiste schneller: **+25 % pro übrig gebliebener Anomalie, höchstens ×2**.
 - **Schlimmster Fall Tag 1:** sechs Anomalien (GHOST, FROST WRAITH, MIMIC, STATIC HEAD, DOPPELGANGER, SCUTTLER). Alle Gegenmittel zusammen kosten **$56**.
@@ -129,7 +131,7 @@ Sie zählen nicht als Funde. Man muss nichts entscheiden, und sie kosten nichts.
 
 ## Vorbereitet, noch nicht im Spiel
 
-- **Fenster-Anomalie zuhause** (siehe [ROADMAP.md](ROADMAP.md)): Das Haus hat 6 Fenster (`bedroom`, `bedroom_back`, `hall`, `bath`, `kitchen`, `living`).
+- **Fenster-Anomalie zuhause** (siehe [ROADMAP.md](ROADMAP.md)): Das Haus hat 11 Fenster (`study`, `study_back`, `hall`, `bath`, `kitchen`, `living`, `stairs`, `bedroom`, `kids`, `landing_west`, `landing_east`).
   - Jede Scheibe trägt das Tag `GM_HomeWindow` und die Attribute `WindowId` und `OutsideCF` (ein Punkt direkt vor dem Fenster, Blick ins Haus).
   - Jedes Fenster hat einen versteckten Vorhang `WindowCurtain`, als mögliches Gegenmittel.
   - Eine Spur am Fundort, ein Scanner, ein Fensterhinweis und ein Preis sind noch nicht festgelegt.

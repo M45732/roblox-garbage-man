@@ -422,10 +422,18 @@ Layout.GhostSwingHinge = CFrame.new(-6, 8, 0)
 -- Lifted a little: its floors must not share a plane with the baseplate below (flicker).
 Layout.Home = CFrame.new(Layout.P(-260, 0.3, -80))
 Layout.HomeComputer = Layout.Home * CFrame.lookAt(Vector3.new(-6.7, 0, 4.9), Vector3.new(0, 0, 4.9)) -- bedroom desk
--- Where the crew stands when they get home at night (bedroom, facing the door).
+-- Where the crew stands when they get home at night (just inside the front door,
+-- looking down the dark hallway).
 Layout.HomeStarts = {
-	Layout.Home * CFrame.lookAt(Vector3.new(-3, 3, -3.5), Vector3.new(8, 3, -3.5)),
-	Layout.Home * CFrame.lookAt(Vector3.new(-3, 3, -0.5), Vector3.new(8, 3, -3.5)),
+	Layout.Home * CFrame.lookAt(Vector3.new(11, 3, 18.4), Vector3.new(11, 3, 6)),
+	Layout.Home * CFrame.lookAt(Vector3.new(12.6, 3, 16.8), Vector3.new(11, 3, 6)),
+}
+-- Morning shot in the upstairs bedroom (camera from/to, start and end of the move).
+Layout.HomeWake = {
+	From = Layout.Home * CFrame.new(13, 12, 13),
+	To = Layout.Home * CFrame.new(16.5, 12.6, 3),
+	From2 = Layout.Home * CFrame.new(13, 13, 12),
+	To2 = Layout.Home * CFrame.new(15.5, 14.2, 3),
 }
 -- The scare stage below the house (WorldBuilder.buildHome): slot k for the k-th scare.
 function Layout.ScareBase(k: number): CFrame
@@ -441,6 +449,8 @@ Layout.Window = { FrontX = 30, ZMin = -43, ZMax = 1, Slots = 10, ShelfTop = 3 }
 Layout.WindowLook = Layout.P(30, 3, (Layout.Window.ZMin + Layout.Window.ZMax) / 2)
 Layout.TimeClock = Layout.P(29.6, 3.6, 4)
 Layout.ShopSpot = CFrame.lookAt(Layout.P(-12.5, 3, 8), Layout.P(-17, 3, 8))
+-- Equipment locker beside the supply counter (base on the floor, facing the yard +X).
+Layout.EquipLocker = CFrame.lookAt(Layout.P(-19.6, 0, 15.8), Layout.P(-10, 0, 15.8))
 
 function Layout.SlotZ(k: number): number
 	local w = Layout.Window
@@ -629,7 +639,7 @@ DayConfig.Days = {
 		Bay = { Label = "BAY 3", Corrupt = "BAY 13" },
 		ShopOpen = true,
 		Stops = {
-			{ Find = "heavy_bag", Container = "curb", Number = "1", Corrupt = "13", Scene = "twins_far", Coach = "Scanners: pick one with 1-4, then face a bag and click. Each reads one kind of wrong, three charges per night for the whole crew." },
+			{ Find = "heavy_bag", Container = "curb", Number = "1", Corrupt = "13", Scene = "twins_far", Coach = "Scanners sit in your device bar (keys 2-4, tap them, or D-pad left/right). Face a bag and click. Each reads one kind of wrong; its battery holds three scans a night." },
 			{ Kind = "playground", Find = "doubled_bag", Container = "bin", Number = "Playground" },
 			{ Find = "glowing_bag", Container = "curb", Number = "2", Corrupt = "13", Scene = "green" },
 			{ Find = "squeaky_bag", Container = "bin", Number = "3", Corrupt = "13", Scene = "blinds_lit" },
@@ -727,6 +737,12 @@ local Sounds = {
 	-- Music (ProSoundEffects tonal beds, looped)
 	Music = "rbxassetid://9114228148", -- eerie metallic swirling tone, hollow: the night outside
 	ChaseMusic = "rbxassetid://9114226992", -- eerie metallic tone that builds: something follows you
+	-- The house at night (ProSoundEffects)
+	Creak = "rbxassetid://9114496277", -- floor creaks, slow, somewhat reverberant room
+	Creak2 = "rbxassetid://9114493757", -- floor creaks, stress
+	Thud = "rbxassetid://9113479759", -- body fall on carpet: a low thud from another room
+	DoorBang = "rbxassetid://9114748191", -- a door bouncing against the wall, rattling
+	Drip = "rbxassetid://9120526794", -- single drops into a tin bucket, slow (cellar, looped)
 }
 
 -- Mixer: SoundGroup name -> volume. The client ducks Ambience while the engine runs.
@@ -796,7 +812,26 @@ ScannerCatalog.Items = {
 	},
 }
 
+-- Battery cells per scanner and player per night: each scan uses one. Every crew member
+-- carries their own copy of every scanner the crew bought, with its own battery.
 ScannerCatalog.ChargesPerDay = 3
+
+-- Device bar: slot 1 always holds the torch, the others the scanners you carry. Which
+-- scanners go in is picked at the equipment locker in the depot before the route.
+ScannerCatalog.BaseSlots = 3
+ScannerCatalog.Belt = {
+	Id = "belt",
+	Name = "Utility Belt",
+	Price = 50,
+	Slots = 1, -- extra device slot for everyone in the crew
+	Color = Color3.fromRGB(120, 86, 50),
+	Screen = Color3.fromRGB(240, 200, 120),
+	Blurb = "One more device slot for everyone in the crew.",
+	Examples = "Carry three scanners instead of two.",
+}
+
+-- Short names for the device bar.
+ScannerCatalog.Short = { geiger = "GEIGER", ghost = "GHOST", frequency = "FREQ", scale = "SCALE", torch = "TORCH" }
 
 return ScannerCatalog
 ]==])
@@ -808,7 +843,7 @@ put("shared", "ModuleScript", "HomeCatalog", [==[
 -- their nerves fray faster the next day.
 local HomeCatalog = {}
 
-HomeCatalog.Seconds = 100 -- time at home before you fall asleep anyway
+HomeCatalog.Seconds = 150 -- time at home before you fall asleep anyway (bigger house)
 HomeCatalog.ShakenPerThreat = 0.25 -- next day's fear rate +25% per threat left active
 HomeCatalog.ShakenMax = 2
 
@@ -853,9 +888,9 @@ HomeCatalog.Threats = {
 	},
 	duplicate = {
 		Name = "DOPPELGANGER",
-		Room = "Hallway",
+		Room = "Upstairs corridor",
 		Station = "Mirror",
-		Sign = "Your reflection in the hallway mirror is a second too slow.",
+		Sign = "Your reflection in the mirror upstairs is a second too slow.",
 		Cure = "Cover the mirror with a sheet",
 		Done = "The mirror is covered. Nobody looks back.",
 		Price = 8,
@@ -893,6 +928,23 @@ HomeCatalog.Threats = {
 -- Fixed order for the HUD list.
 HomeCatalog.Order = { "shadow", "cold", "beeper", "radio", "duplicate", "heavy", "radioactive", "runner" }
 
+-- Things you can buy at home that help against nothing. Every station (threat cures
+-- and these) is always on offer, so what to buy is never handed to you: the signs say
+-- what is there, the files on the PC say what helps.
+HomeCatalog.Decoys = {
+	hatch = { Cure = "Nail the attic hatch shut", Done = "The hatch is nailed shut. Something above goes quiet for a moment.", Price = 8 },
+	fuses = { Cure = "Reset the fuse box", Done = "The fuses click. The bulbs keep flickering.", Price = 4 },
+	dolls = { Cure = "Turn the dolls to the wall", Done = "The dolls face the wall now.", Price = 5 },
+	garlic = { Cure = "Hang garlic over the bed", Done = "Garlic over the bed. It smells, at least.", Price = 6 },
+	holywater = { Cure = "Sprinkle holy water on the cellar stairs", Done = "The steps are wet. Nothing hisses.", Price = 9 },
+}
+HomeCatalog.DecoyOrder = { "hatch", "fuses", "dolls", "garlic", "holywater" }
+
+-- Any purchasable action at home: a threat's cure or a decoy.
+function HomeCatalog.Action(id: string)
+	return HomeCatalog.Threats[id] or HomeCatalog.Decoys[id]
+end
+
 return HomeCatalog
 ]==])
 put("sss", "Script", "GameServer", [==[
@@ -900,7 +952,8 @@ put("sss", "Script", "GameServer", [==[
 -- of secured finds, the wallet and the scanners, and validates every action (phase,
 -- active find, distance, carrier, duplicates, money, battery). Clients only display.
 -- Co-op for up to Layout.MaxCrew (2) players: the first two players are the crew and
--- share the truck, the wallet, the scanners and their charges. Anyone beyond that
+-- share the truck, the wallet and the scanners (each carries their own copies with their
+-- own batteries). Anyone beyond that
 -- watches. Whoever lifts a pickup carries it and decides on it. Run memory only.
 -- Outside the truck a fear meter climbs (dark, anomalies, alone); full = a breakdown.
 -- If something followed you home last night and was not countered, it now hunts you
@@ -1014,7 +1067,19 @@ local finds = {} -- [stop] = record from FindModels.Spawn
 -- Run memory: survives day changes, reset by a new game. Shared by the crew.
 local wallet = 0
 local owned = {} -- [scannerId] = true
-local charges = {} -- [scannerId] = charges left today
+-- Devices: every crew member carries their own copy of each scanner the crew owns, with
+-- its own battery (cells, one per scan, refilled each morning). The device bar has
+-- slot 1 for the torch and the rest for the scanners picked at the equipment locker.
+local cells = {} -- [player] = { [scannerId] = cells left today }
+local loadout = {} -- [player] = { scannerId, ... } carried in slot order
+local beltOwned = false -- the crew bought the utility belt (one more slot each)
+local function slotCount(): number
+	return ScannerCatalog.BaseSlots + (if beltOwned then ScannerCatalog.Belt.Slots else 0)
+end
+local function playerCells(player: Player)
+	cells[player] = cells[player] or {}
+	return cells[player]
+end
 local dayStart = { Wallet = 0, Owned = {}, Heap = { Stage = 0, Bags = 0 }, Load = nil :: any, Strikes = {} } -- restored by Replay
 local runLog = {} -- [day] = { Secured, Anomalies, Pay } of the last clock-out of that day
 local nightReveal = {} -- [day] = quarantine list of that day, shown as true forms overnight
@@ -1033,7 +1098,8 @@ local repairDue = 0 -- cost of this morning's repair (0 = nothing to fix)
 -- The night at home (HomeCatalog): what followed the crew home, what they countered.
 local home = {
 	Threats = {} :: { string }, -- variants, in HomeCatalog.Order
-	Countered = {} :: { [string]: boolean },
+	Countered = {} :: { [string]: boolean }, -- active threats that were countered
+	Bought = {} :: { [string]: boolean }, -- every action bought tonight (cures and decoys)
 	EndsAt = 0, -- server time when they fall asleep anyway
 	Spent = 0,
 	Ending = false,
@@ -1255,7 +1321,16 @@ local function snapshot()
 		Settlement = state.Settlement,
 		Wallet = wallet,
 		Owned = owned,
-		Charges = charges,
+		BeltOwned = beltOwned,
+		Slots = slotCount(),
+		-- Per crew member (by UserId): carried scanners and their battery cells.
+		Equip = (function()
+			local t = {}
+			for _, p in crew do
+				t[tostring(p.UserId)] = { Loadout = loadout[p] or {}, Cells = playerCells(p) }
+			end
+			return t
+		end)(),
 		ShopOpen = shopOpen(),
 		ShopToday = dayCfg.ShopOpen == true,
 		Crew = crewNames(),
@@ -1355,6 +1430,9 @@ local function refreshPrompts()
 	end
 	world.ClockPrompt.Enabled = phase == "Return"
 	world.ShopPrompt.Enabled = shopOpen()
+	if world.EquipLockerPrompt then
+		world.EquipLockerPrompt.Enabled = phase == "Depot" or phase == "Intro"
+	end
 	if world.ShopStatus then
 		world.ShopStatus.Text = if not dayCfg.ShopOpen then "CLOSED TONIGHT" elseif shopOpen() then "OPEN — BEFORE YOUR ROUTE" else "CLOSED UNTIL TOMORROW"
 		world.ShopStatus.TextColor3 = if shopOpen() then Color3.fromRGB(140, 220, 140) else Color3.fromRGB(220, 120, 90)
@@ -1415,7 +1493,30 @@ local function scannerTools(player: Player)
 	return found
 end
 
--- Make a crew member's tools match the crew's `owned` / `charges`.
+-- Keep a player's loadout valid (owned, unique, fits the belt) and fill free slots
+-- with owned scanners in catalog order.
+local function fillLoadout(player: Player)
+	local room = slotCount() - 1
+	local list, seen = {}, {}
+	for _, id in loadout[player] or {} do
+		if owned[id] and not seen[id] and #list < room then
+			table.insert(list, id)
+			seen[id] = true
+		end
+	end
+	for _, id in ScannerCatalog.Order do
+		if #list >= room then
+			break
+		end
+		if owned[id] and not seen[id] then
+			table.insert(list, id)
+			seen[id] = true
+		end
+	end
+	loadout[player] = list
+end
+
+-- Make a crew member's tools match their loadout and batteries.
 local function syncTools(player: Player?)
 	if not player then
 		return
@@ -1426,24 +1527,27 @@ local function syncTools(player: Player?)
 	end
 	local have = scannerTools(player)
 	local member = crewIndex(player) ~= nil
+	local carry = {}
+	for _, id in (if member then loadout[player] else nil) or {} do
+		carry[id] = true
+	end
 	for id, tool in have do
-		if not owned[id] or not member then
+		if not carry[id] or not owned[id] then
 			tool:Destroy()
 		end
 	end
 	if not member then
 		return
 	end
-	for _, id in ScannerCatalog.Order do
-		if owned[id] then
-			local item = ScannerCatalog.Items[id]
-			local charge = charges[id] or 0
-			local tool = have[id]
-			if tool and tool.Parent then
-				Scanners.SetCharge(tool, item, charge)
-			else
-				Scanners.Build(item, charge).Parent = backpack
-			end
+	local mine = playerCells(player)
+	for _, id in loadout[player] or {} do
+		local item = ScannerCatalog.Items[id]
+		local charge = mine[id] or 0
+		local tool = have[id]
+		if tool and tool.Parent then
+			Scanners.SetCharge(tool, item, charge)
+		else
+			Scanners.Build(item, charge).Parent = backpack
 		end
 	end
 end
@@ -2078,6 +2182,7 @@ end
 startHome = function(result, threats: { string })
 	home.Threats = threats
 	home.Countered = {}
+	home.Bought = {}
 	home.Spent = 0
 	home.Ending = false
 	home.Result = result
@@ -2087,6 +2192,7 @@ startHome = function(result, threats: { string })
 	for _, v in threats do
 		HomeNight.Activate(v)
 	end
+	HomeNight.OpenAll()
 	local sleep = HomeNight.SleepPrompt()
 	if sleep then
 		sleep.Enabled = true
@@ -2117,23 +2223,29 @@ function Actions.Counter(player: Player, variant: string)
 	if not state or state.Phase ~= "Home" or home.Ending then
 		return rejected("Counter", "phase")
 	end
-	local threat = HomeCatalog.Threats[variant]
-	if not threat or not table.find(home.Threats, variant) or home.Countered[variant] then
-		return rejected("Counter", "nothing to counter")
+	-- Every action is on offer, whether anything is there or not (decoys included); only
+	-- the right cure for a threat that is really in the house counts.
+	local action = typeof(variant) == "string" and HomeCatalog.Action(variant)
+	if not action or home.Bought[variant] then
+		return rejected("Counter", "nothing to buy")
 	end
 	local station = HomeNight.Station(variant)
 	if not station or not near(player, station, 10) then
 		return rejected("Counter", "too far")
 	end
-	if wallet < threat.Price then
-		FxEvent:FireClient(player, { Kind = "HomeNoMoney", Price = threat.Price, Wallet = wallet, Cure = threat.Cure })
+	if wallet < action.Price then
+		FxEvent:FireClient(player, { Kind = "HomeNoMoney", Price = action.Price, Wallet = wallet, Cure = action.Cure })
 		return rejected("Counter", "not enough money")
 	end
-	wallet -= threat.Price
-	home.Spent += threat.Price
-	home.Countered[variant] = true
+	wallet -= action.Price
+	home.Spent += action.Price
+	home.Bought[variant] = true
+	if HomeCatalog.Threats[variant] and table.find(home.Threats, variant) then
+		home.Countered[variant] = true
+	end
 	HomeNight.Counter(variant)
-	fx("HomeCountered", { Variant = variant, Part = station, By = player.DisplayName, Done = threat.Done, Price = threat.Price })
+	-- Neutral feedback: whether it helped shows only in the house (the signs stop).
+	fx("HomeCountered", { Variant = variant, Part = station, By = player.DisplayName, Done = action.Cure .. ": done.", Price = action.Price })
 	broadcast()
 	return true
 end
@@ -2256,8 +2368,8 @@ function Actions.ClockOut(player: Player)
 	return true, result
 end
 
--- Scan a pickup with one of the crew's scanners: the bag the player faces (outlined on
--- their screen), any undecided one in range. ChargesPerDay per night, shared by the crew.
+-- Scan a pickup with one of your scanners: the bag you face (outlined on your screen),
+-- else any undecided one in range. Uses one cell of that scanner's battery (your own).
 function Actions.Scan(player: Player, scannerId: string, aimed: Instance?)
 	if not isCrew(player) then
 		return rejected("Scan", "not in the crew")
@@ -2266,10 +2378,11 @@ function Actions.Scan(player: Player, scannerId: string, aimed: Instance?)
 	if not item then
 		return rejected("Scan", "unknown scanner")
 	end
-	if not owned[scannerId] then
-		return rejected("Scan", "not owned")
+	if not owned[scannerId] or not table.find(loadout[player] or {}, scannerId) then
+		return rejected("Scan", "not carried")
 	end
-	if (charges[scannerId] or 0) <= 0 then
+	local mine = playerCells(player)
+	if (mine[scannerId] or 0) <= 0 then
 		FxEvent:FireClient(player, { Kind = "ScanEmpty", Scanner = scannerId })
 		return rejected("Scan", "battery empty")
 	end
@@ -2307,11 +2420,11 @@ function Actions.Scan(player: Player, scannerId: string, aimed: Instance?)
 		FxEvent:FireClient(player, { Kind = "ScanNothing", Scanner = scannerId })
 		return rejected("Scan", "no pickup in range")
 	end
-	charges[scannerId] -= 1
-	syncAllTools()
+	mine[scannerId] -= 1
+	syncTools(player)
 	local positive = rec.Entry.Kind == item.Detects
 	-- Both crew members see the reading; the scanning player's name goes along.
-	fx("Scan", { Scanner = scannerId, Positive = positive, Part = rec.Bag, By = player.DisplayName, ById = player.UserId, Left = charges[scannerId] })
+	fx("Scan", { Scanner = scannerId, Positive = positive, Part = rec.Bag, By = player.DisplayName, ById = player.UserId, Left = mine[scannerId] })
 	broadcast()
 	return true, positive
 end
@@ -2334,7 +2447,8 @@ function Actions.Buy(player: Player, scannerId: string)
 	if not isCrew(player) then
 		return rejected("Buy", "not in the crew")
 	end
-	local item = typeof(scannerId) == "string" and ScannerCatalog.Items[scannerId]
+	local isBelt = scannerId == ScannerCatalog.Belt.Id
+	local item = if isBelt then ScannerCatalog.Belt elseif typeof(scannerId) == "string" then ScannerCatalog.Items[scannerId] else nil
 	if not item then
 		return rejected("Buy", "unknown item")
 	end
@@ -2344,17 +2458,65 @@ function Actions.Buy(player: Player, scannerId: string)
 	if not near(player, world.ShopCounter) then
 		return rejected("Buy", "too far from the counter")
 	end
-	if owned[scannerId] then
+	if (isBelt and beltOwned) or (not isBelt and owned[scannerId]) then
 		return rejected("Buy", "already owned")
 	end
 	if wallet < item.Price then
 		return rejected("Buy", "not enough money")
 	end
 	wallet -= item.Price
-	owned[scannerId] = true
-	charges[scannerId] = ScannerCatalog.ChargesPerDay
+	if isBelt then
+		beltOwned = true
+	else
+		owned[scannerId] = true
+		for _, p in crew do
+			playerCells(p)[scannerId] = ScannerCatalog.ChargesPerDay
+		end
+	end
+	for _, p in crew do
+		fillLoadout(p)
+	end
 	syncAllTools()
 	fx("Bought", { Scanner = scannerId, Part = world.ShopCounter, By = player.DisplayName })
+	broadcast()
+	return true
+end
+
+-- The equipment locker in the depot: pick which scanners go into the device bar (before
+-- the route only). `ids` in slot order; must be owned, unique and fit the belt.
+function Actions.OpenLocker(player: Player)
+	if not isCrew(player) or not world.EquipLocker or not near(player, world.EquipLocker, 12) then
+		return rejected("OpenLocker", "too far")
+	end
+	FxEvent:FireClient(player, { Kind = "Locker" })
+	return true
+end
+
+function Actions.SetLoadout(player: Player, ids: any)
+	if not isCrew(player) then
+		return rejected("SetLoadout", "not in the crew")
+	end
+	if not state or (state.Phase ~= "Depot" and state.Phase ~= "Intro") then
+		return rejected("SetLoadout", "only before the route")
+	end
+	if not world.EquipLocker or not near(player, world.EquipLocker, 14) then
+		return rejected("SetLoadout", "too far from the locker")
+	end
+	if typeof(ids) ~= "table" then
+		return rejected("SetLoadout", "bad list")
+	end
+	local list, seen = {}, {}
+	for _, id in ids do
+		if typeof(id) == "string" and owned[id] and not seen[id] then
+			table.insert(list, id)
+			seen[id] = true
+		end
+	end
+	if #list > slotCount() - 1 then
+		return rejected("SetLoadout", "too many")
+	end
+	loadout[player] = list
+	syncTools(player)
 	broadcast()
 	return true
 end
@@ -3338,15 +3500,19 @@ local function startDay(dayNumber: number)
 	dayStart = {
 		Wallet = wallet,
 		Owned = table.clone(owned),
+		Belt = beltOwned,
 		Heap = table.clone(heap),
 		Load = { Bags = load.Bags, Kinds = table.clone(load.Kinds), Stuck = 0 },
 		Strikes = table.clone(strikes),
 	}
-	table.clear(charges)
-	for id in owned do
-		charges[id] = ScannerCatalog.ChargesPerDay
-	end
+	-- Every battery is full again in the morning (each player's own scanners and torch).
 	for _, p in Players:GetPlayers() do
+		local mine = playerCells(p)
+		table.clear(mine)
+		for id in owned do
+			mine[id] = ScannerCatalog.ChargesPerDay
+		end
+		fillLoadout(p)
 		battery[p] = 100
 	end
 	repairDue = repairCost(escapedOn[dayNumber - 1])
@@ -3367,6 +3533,7 @@ function Actions.Replay(player: Player)
 	wallet = dayStart.Wallet
 	strikes = table.clone(dayStart.Strikes or {})
 	owned = table.clone(dayStart.Owned)
+	beltOwned = dayStart.Belt == true
 	-- The heap and the load go back to how they were that morning.
 	heap = table.clone(dayStart.Heap)
 	local l = dayStart.Load or { Bags = 0, Kinds = {}, Stuck = 0 }
@@ -3398,6 +3565,8 @@ function Actions.NewGame(player: Player)
 	end
 	wallet = 0
 	owned = {}
+	beltOwned = false
+	table.clear(loadout)
 	table.clear(runLog)
 	table.clear(nightReveal)
 	table.clear(escapedOn)
@@ -3429,6 +3598,11 @@ end)
 world.ShopPrompt.Triggered:Connect(function(p)
 	Actions.OpenShop(p)
 end)
+if world.EquipLockerPrompt then
+	world.EquipLockerPrompt.Triggered:Connect(function(p)
+		Actions.OpenLocker(p)
+	end)
+end
 unloadPrompt.Triggered:Connect(function(p)
 	Actions.Unload(p)
 end)
@@ -3623,6 +3797,8 @@ RequestEvent.OnServerEvent:Connect(function(player, what, arg)
 		end
 	elseif what == "Torch" then
 		Actions.Torch(player)
+	elseif what == "Loadout" then
+		Actions.SetLoadout(player, arg)
 	elseif what == "Sleep" then
 		Actions.Sleep(player)
 	elseif what == "Database" then
@@ -3630,7 +3806,11 @@ RequestEvent.OnServerEvent:Connect(function(player, what, arg)
 	end
 end)
 
-for variant in HomeCatalog.Threats do
+local homeActions = table.clone(HomeCatalog.Order)
+for _, id in HomeCatalog.DecoyOrder do
+	table.insert(homeActions, id)
+end
+for _, variant in homeActions do
 	local pp = HomeNight.Prompt(variant)
 	if pp then
 		pp.Triggered:Connect(function(p)
@@ -3690,6 +3870,13 @@ local function joinCrew(player: Player)
 	end
 	table.insert(crew, player)
 	battery[player] = battery[player] or 100
+	local mine = playerCells(player)
+	for id in owned do
+		if mine[id] == nil then
+			mine[id] = ScannerCatalog.ChargesPerDay
+		end
+	end
+	fillLoadout(player)
 	if state then
 		task.spawn(function()
 			if not player.Character then
@@ -3749,6 +3936,8 @@ Players.PlayerRemoving:Connect(function(player)
 	end
 	torchOn[player] = nil
 	battery[player] = nil
+	cells[player] = nil
+	loadout[player] = nil
 	local _, hum = rootOf(player)
 	if hum then
 		truck:Forget(hum)
@@ -3779,6 +3968,7 @@ Players.PlayerRemoving:Connect(function(player)
 		runId += 1
 		wallet = 0
 		owned = {}
+		beltOwned = false
 		table.clear(runLog)
 		table.clear(nightReveal)
 		table.clear(escapedOn)
@@ -3904,6 +4094,9 @@ if IS_STUDIO then
 				-- (`act HomeNow shadow cold`), the day's settlement as it stands.
 				local threats = {}
 				for k = 2, #args do
+					if not HomeCatalog.Threats[args[k]] then
+						return false, "unknown threat: " .. tostring(args[k])
+					end
 					table.insert(threats, args[k])
 				end
 				local result = state.Settlement or state:BuildSettlement()
@@ -3930,6 +4123,23 @@ if IS_STUDIO then
 				setFear(p, tonumber(args[1]) or 0)
 			end
 			return p:GetAttribute("GM_Fear"), p:GetAttribute("GM_Down"), p:GetAttribute("GM_Battery")
+		elseif cmd == "own" then
+			-- `own ghost`, `own belt`: give the crew a device without the shop.
+			if args[1] == "belt" then
+				beltOwned = true
+			elseif args[1] and ScannerCatalog.Items[args[1]] then
+				owned[args[1]] = true
+				for _, p in crew do
+					playerCells(p)[args[1]] = ScannerCatalog.ChargesPerDay
+				end
+			end
+			for _, p in crew do
+				fillLoadout(p)
+			end
+			syncAllTools()
+			broadcast()
+			local p = actor()
+			return HttpService:JSONEncode({ Slots = slotCount(), Loadout = loadout[p], Cells = playerCells(p) })
 		elseif cmd == "breakdown" then
 			-- `breakdown shadow` = hunted by that threat; `breakdown` alone = as the day has it;
 			-- `breakdown none` = no haunt (blackout).
@@ -4236,11 +4446,12 @@ local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Layout = require(ReplicatedStorage:WaitForChild("GarbageMan"):WaitForChild("Shared"):WaitForChild("Layout"))
+local Sounds = require(ReplicatedStorage:WaitForChild("GarbageMan"):WaitForChild("Shared"):WaitForChild("Sounds"))
 local P = Layout.P
 
 local WorldBuilder = {}
 local WORLD_NAME = "GarbageManWorld"
-local BUILD_VERSION = 28
+local BUILD_VERSION = 30
 
 local C = {
 	Asphalt = Color3.fromRGB(34, 34, 37),
@@ -4732,6 +4943,26 @@ local function buildDepot(root, day)
 	local shopLamp = part(sf, "Lamp", Vector3.new(1, 0.3, 3), P(-17.5, 7.85, 8), Color3.fromRGB(255, 230, 180), { Material = Enum.Material.Neon, CanCollide = false })
 	light(shopLamp, "PointLight", { Range = 16, Brightness = 1, Color = Color3.fromRGB(255, 225, 170) })
 	prompt(counter, "ShopPrompt", "Browse scanners", "Supply counter", Enum.KeyCode.E, 0.2, 9)
+
+	-- Equipment locker: tall steel cabinet with a hazard stripe; pick what goes on your belt.
+	local lk = Layout.EquipLocker
+	local steel = Color3.fromRGB(78, 86, 92)
+	local function lp(name, size, x, y, z, color, props)
+		return part(sf, name, size, lk * CFrame.new(x, y, z), color, props)
+	end
+	local cabinet = lp("EquipLocker", Vector3.new(3.6, 6.4, 1.8), 0, 3.2, 0, steel, { Material = Enum.Material.DiamondPlate })
+	for _, dx in { -0.9, 0.9 } do
+		lp("LockerDoor", Vector3.new(1.7, 6, 0.1), dx, 3.2, -0.95, Color3.fromRGB(90, 98, 104), { Material = Enum.Material.Metal, CanCollide = false })
+		for k = 0, 2 do
+			lp("LockerVent", Vector3.new(1.1, 0.08, 0.06), dx, 5.6 - k * 0.22, -1.02, Color3.fromRGB(40, 44, 48), { CanCollide = false })
+		end
+		lp("LockerHandle", Vector3.new(0.12, 0.6, 0.12), dx + (if dx < 0 then 0.65 else -0.65), 3.2, -1.05, Color3.fromRGB(200, 200, 205), { Material = Enum.Material.Metal, CanCollide = false })
+	end
+	lp("LockerStripe", Vector3.new(3.6, 0.35, 0.05), 0, 0.5, -0.93, C.Hazard, { CanCollide = false })
+	plate(sf, "LockerSign", Vector3.new(3.4, 0.7, 0.08), (lk * CFrame.new(0, 6.85, -0.8)).Position, lk.LookVector, C.Dark, "EQUIPMENT", Color3.fromRGB(240, 200, 70), nil, Enum.Font.GothamBlack)
+	local lockerLamp = lp("LockerLamp", Vector3.new(2.4, 0.2, 0.5), 0, 7.6, -1.2, Color3.fromRGB(235, 240, 255), { Material = Enum.Material.Neon, CanCollide = false })
+	light(lockerLamp, "SpotLight", { Face = Enum.NormalId.Bottom, Range = 10, Angle = 70, Brightness = 1.4, Color = Color3.fromRGB(225, 235, 255) })
+	prompt(cabinet, "EquipLockerPrompt", "Pick equipment", "Equipment locker", Enum.KeyCode.E, 0.2, 9)
 
 	-- Atmosphere: yard lamps, puddles, safety signs, a glow strip under the quarantine shelf.
 	for _, pos in { P(-33, 0, -20), P(40, 0, 16) } do
@@ -5751,14 +5982,18 @@ local function refs(root)
 		ShopCounter = root.Depot.SupplyCounter.Counter,
 		ShopPrompt = root.Depot.SupplyCounter.Counter.ShopPrompt,
 		ShopStatus = root.Depot.SupplyCounter.Status:FindFirstChild("Label", true),
+		EquipLocker = root.Depot.SupplyCounter:FindFirstChild("EquipLocker"),
+		EquipLockerPrompt = root.Depot.SupplyCounter:FindFirstChild("EquipLocker") and root.Depot.SupplyCounter.EquipLocker:FindFirstChild("EquipLockerPrompt"),
 		Street = root.Street,
 		Runtime = root:FindFirstChild("Runtime") or folder(root, "Runtime"),
 		Home = root:FindFirstChild("Home"),
 	}
 end
 
--- The crew's house, far outside the playable area: bedroom, hallway, bathroom and a
--- living room with a kitchen corner. After the night shift the crew is sent here; every
+-- The crew's house, far outside the playable area: a study, hallway, bathroom and a
+-- living room with a kitchen downstairs; a stairwell to the upstairs corridor with the
+-- bedroom, a kids' room and a box room; a cellar with boiler, fuse box and dripping
+-- water. Weak, flickering bulbs and noises from other rooms (GM_HomeNoise). After the night shift the crew is sent here; every
 -- anomaly of the day can follow them home and shows itself at one "station", where a
 -- countermeasure (HomeCatalog) can be bought with a prompt. Sign parts (HomeSign) are
 -- shown while a threat is active, Done parts (HomeDone) once it was countered;
@@ -5766,29 +6001,37 @@ end
 local function buildHome(root)
 	local f = folder(root, "Home")
 	local h = Layout.Home
-	local function hp(name, size, x, y, z, color, props)
-		return part(f, name, size, h * CFrame.new(x, y, z), color, props)
+	local function hp(name, size, x, y, z, color, props, rot)
+		return part(f, name, size, h * CFrame.new(x, y, z) * (rot or CFrame.identity), color, props)
 	end
-	local wallC = Color3.fromRGB(150, 140, 120)
-	local hallC = Color3.fromRGB(120, 116, 104)
+	local wallC = Color3.fromRGB(132, 124, 106)
+	local hallC = Color3.fromRGB(108, 104, 94)
+	local upC = Color3.fromRGB(118, 108, 96) -- faded upstairs wallpaper
+	local cellarC = Color3.fromRGB(78, 78, 76)
 	local door = { Y0 = 0, Y1 = 7.5 }
-	-- Wall along Z at x, from z0 to z1; holes as world z ranges.
-	local function zWall(name, x, z0, z1, holes, color)
+	local U = 9.4 -- upstairs floor level
+	local B = -9.4 -- cellar floor level
+	-- Wall along Z at x, from z0 to z1, standing on y0 (height ht); holes in world z.
+	local function zWall(name, x, z0, z1, holes, color, y0, ht)
 		local zc = (z0 + z1) / 2
 		local local_ = {}
 		for _, hole in holes do
 			table.insert(local_, { X0 = zc - hole.Z1, X1 = zc - hole.Z0, Y0 = hole.Y0, Y1 = hole.Y1 })
 		end
-		wallWithHoles(f, name, h * CFrame.new(x, 0, zc) * CFrame.Angles(0, math.rad(90), 0), z1 - z0, 9, 0.4, local_, color or wallC)
+		wallWithHoles(f, name, h * CFrame.new(x, y0 or 0, zc) * CFrame.Angles(0, math.rad(90), 0), z1 - z0, ht or 9, 0.4, local_, color or wallC)
 	end
-	-- Wall along X at z, from x0 to x1; holes as world x ranges.
-	local function xWall(name, z, x0, x1, holes, color)
+	-- Wall along X at z, from x0 to x1, standing on y0; holes in world x.
+	local function xWall(name, z, x0, x1, holes, color, y0, ht)
 		local xc = (x0 + x1) / 2
 		local local_ = {}
 		for _, hole in holes do
 			table.insert(local_, { X0 = hole.X0 - xc, X1 = hole.X1 - xc, Y0 = hole.Y0, Y1 = hole.Y1 })
 		end
-		wallWithHoles(f, name, h * CFrame.new(xc, 0, z), x1 - x0, 9, 0.4, local_, color or wallC)
+		wallWithHoles(f, name, h * CFrame.new(xc, y0 or 0, z), x1 - x0, ht or 9, 0.4, local_, color or wallC)
+	end
+	-- A floor / ceiling slab covering x0..x1, z0..z1 with its top at y.
+	local function slab(name, x0, x1, z0, z1, y, color, props)
+		return hp(name, Vector3.new(x1 - x0, 0.4, z1 - z0), (x0 + x1) / 2, y - 0.2, (z0 + z1) / 2, color, props)
 	end
 	local function sign(p: BasePart, variant: string)
 		p:SetAttribute("HomeSign", variant)
@@ -5802,12 +6045,32 @@ local function buildHome(root)
 		p.Transparency = 1
 		return p
 	end
+	-- Shown until the action was bought (decoys: e.g. the dolls before they are turned).
+	local function undo(p: BasePart, variant: string)
+		p:SetAttribute("HomeUndo", variant)
+		p:SetAttribute("ShowT", p.Transparency)
+		return p
+	end
 	-- `stand` (house coordinates): where to stand to use it (tests only).
 	local function station(p: BasePart, variant: string, object: string, stand: Vector3)
 		p:SetAttribute("HomeStation", variant)
 		p:SetAttribute("Stand", stand)
 		prompt(p, "CurePrompt", "Use", object, Enum.KeyCode.E, 0.6, 8)
 		return p
+	end
+	-- Somewhere the house makes noises from (client: creaks, a thud, a door).
+	local function noise(x, y, z)
+		local p = hp("NoiseSpot", Vector3.new(0.4, 0.4, 0.4), x, y, z, Color3.new(0, 0, 0), { Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false })
+		CollectionService:AddTag(p, "GM_HomeNoise")
+		return p
+	end
+	local function bulb(name, x, y, z, range, brightness, flicker)
+		local b = hp(name, Vector3.new(0.6, 0.6, 0.6), x, y, z, Color3.fromRGB(255, 225, 170), { Material = Enum.Material.Neon, CanCollide = false, Shape = Enum.PartType.Ball })
+		light(b, "PointLight", { Range = range, Brightness = brightness, Color = Color3.fromRGB(255, 205, 150), Shadows = true })
+		if flicker then
+			CollectionService:AddTag(b, "GM_FlickerLamp")
+		end
+		return b
 	end
 	local no = { CanCollide = false }
 	-- A window in an outer wall (the wall itself leaves the hole). `axis` is the wall's
@@ -5817,8 +6080,8 @@ local function buildHome(root)
 	-- (HomeWindowCurtain = id, ShowT) can be drawn by setting its Transparency to ShowT.
 	local function window(id: string, x, y, z, axis: string, w, ht, inward: number, frosted: boolean?)
 		local cf = h * CFrame.new(x, y, z) * (if axis == "X" then CFrame.Angles(0, math.rad(90), 0) else CFrame.identity)
-		local trim = Color3.fromRGB(226, 222, 210)
-		local glass = part(f, "WindowPane", Vector3.new(w, ht, 0.1), cf, if frosted then Color3.fromRGB(200, 210, 215) else Color3.fromRGB(26, 34, 48), {
+		local trim = Color3.fromRGB(206, 200, 186)
+		local glass = part(f, "WindowPane", Vector3.new(w, ht, 0.1), cf, if frosted then Color3.fromRGB(200, 210, 215) else Color3.fromRGB(22, 28, 40), {
 			Material = Enum.Material.Glass,
 			Transparency = if frosted then 0.25 else 0.55,
 			CanCollide = true,
@@ -5845,56 +6108,41 @@ local function buildHome(root)
 		curtain.Transparency = 1
 		return glass
 	end
+	local function frame(name, x, y, z, w, ht, axis, color)
+		-- A picture on a wall: dark frame with a faded canvas (axis = wall normal).
+		local rot = if axis == "X" then CFrame.Angles(0, math.rad(90), 0) else CFrame.identity
+		hp(name, Vector3.new(w + 0.3, ht + 0.3, 0.12), x, y, z, Color3.fromRGB(40, 30, 24), no, rot)
+		hp(name .. "Canvas", Vector3.new(w, ht, 0.14), x, y, z, color, no, rot)
+	end
 
-	---------------------------------------------------------------- bedroom (x -8..8, z -7..7)
-	hp("Floor", Vector3.new(16, 0.4, 14), 0, -0.2, 0, Color3.fromRGB(110, 80, 56), { Material = Enum.Material.WoodPlanks })
-	hp("Ceiling", Vector3.new(16, 0.4, 14), 0, 9.2, 0, Color3.fromRGB(200, 196, 186))
+	---------------------------------------------------------------- ground floor
+	-- Study (x -8..8, z -7..7): the old bedroom; the desk with the PC (WorldBuilder.computer).
+	slab("Floor", -8, 8, -7, 7, 0, Color3.fromRGB(96, 70, 50), { Material = Enum.Material.WoodPlanks })
+	slab("Ceiling", -8, 8, -7, 7, 9.4, Color3.fromRGB(170, 166, 156))
 	xWall("WallBack", 7, -8, 8, { { X0 = -6.5, X1 = -3.5, Y0 = 3.5, Y1 = 6.5 } })
 	hp("WallLeft", Vector3.new(0.4, 9, 14), -8, 4.5, 0, wallC)
 	zWall("WallRight", 8, -7, 7, { { Z0 = -5, Z1 = -1.5, Y0 = door.Y0, Y1 = door.Y1 } })
 	wallWithHoles(f, "WallFront", h * CFrame.new(0, 0, -7), 16, 9, 0.4, { { X0 = -2.5, X1 = 2.5, Y0 = 3, Y1 = 7 } }, wallC)
-	window("bedroom", 0, 5, -7, "Z", 5, 4, 1)
-	window("bedroom_back", -5, 5, 7, "Z", 3, 3, -1)
-	local dawn = hp("Dawn", Vector3.new(5, 4, 0.1), 0, 5, -7.6, Color3.fromRGB(200, 210, 230), { Material = Enum.Material.Neon, Transparency = 0.2 })
-	light(dawn, "SurfaceLight", { Face = Enum.NormalId.Back, Range = 18, Brightness = 1.2, Color = Color3.fromRGB(190, 205, 235), Angle = 90 })
-	-- Bed with pillow and a tangled blanket
-	hp("BedFrame", Vector3.new(4.4, 1.2, 7.4), 3, 0.6, 3, Color3.fromRGB(80, 56, 40), { Material = Enum.Material.Wood })
-	local mattress = hp("Mattress", Vector3.new(4.2, 0.6, 7.2), 3, 1.5, 3, Color3.fromRGB(220, 218, 210))
-	prompt(mattress, "SleepPrompt", "Go to sleep", "Bed", Enum.KeyCode.E, 1.2, 8)
-	hp("Pillow", Vector3.new(3, 0.5, 1.4), 3, 2.05, 6, Color3.fromRGB(235, 235, 230), { Material = Enum.Material.Fabric })
-	hp("Blanket", Vector3.new(4.3, 0.35, 4.6), 3, 1.95, 1.4, Color3.fromRGB(60, 80, 110), { Material = Enum.Material.Fabric })
-	-- Nightstand: lamp and an alarm clock
-	hp("Nightstand", Vector3.new(1.8, 2, 1.8), 6.4, 1, 5.6, Color3.fromRGB(90, 64, 44), { Material = Enum.Material.Wood })
-	local lamp = hp("LampShade", Vector3.new(0.9, 0.8, 0.9), 6.4, 2.9, 5.9, Color3.fromRGB(255, 220, 170), { Material = Enum.Material.Neon })
-	light(lamp, "PointLight", { Range = 12, Brightness = 0.7, Color = Color3.fromRGB(255, 205, 150) })
-	local clock = hp("AlarmClock", Vector3.new(0.9, 0.5, 0.4), 6, 2.25, 5.2, Color3.fromRGB(30, 30, 32))
-	label(clock, Enum.NormalId.Back, "03:13", Color3.fromRGB(255, 50, 40), Enum.Font.Code) -- faces the bed
-	-- The uniform on a hook, a poster, a rug
-	hp("Uniform", Vector3.new(1.8, 2.4, 0.3), -7.6, 5, 2, Color3.fromRGB(236, 234, 226), { Material = Enum.Material.Fabric })
-	hp("UniformStripe", Vector3.new(1.82, 0.2, 0.32), -7.6, 4.6, 2, Color3.fromRGB(186, 30, 30), { Material = Enum.Material.Neon })
-	hp("Poster", Vector3.new(0.1, 3, 2.2), 7.75, 5.5, 3.5, Color3.fromRGB(60, 90, 120))
-	hp("Rug", Vector3.new(5, 0.1, 3.4), -1.5, 0.05, 1, Color3.fromRGB(120, 50, 44), { Material = Enum.Material.Fabric })
-	-- FLESH MASS: something breathes under the bed; exorcism with candles around the rug.
-	local under = sign(hp("UnderBedGlow", Vector3.new(3.8, 0.1, 6.6), 3, 0.08, 3, Color3.fromRGB(150, 20, 20), { Material = Enum.Material.Neon, Transparency = 0.55, CanCollide = false }), "heavy")
-	light(under, "PointLight", { Range = 9, Brightness = 0.8, Color = Color3.fromRGB(255, 40, 30), Enabled = false })
-	station(hp("RitualBook", Vector3.new(0.8, 0.15, 1.1), -1.5, 0.12, 1, Color3.fromRGB(60, 20, 20), no), "heavy", "Ritual book", Vector3.new(-4.5, 3, 1))
-	for k = 0, 4 do
-		local a = math.rad(k * 72)
-		local cx, cz = -1.5 + math.cos(a) * 1.8, 1 + math.sin(a) * 1.4
-		hp("Candle", Vector3.new(0.3, 0.7, 0.3), cx, 0.35, cz, Color3.fromRGB(235, 225, 200), no)
-		local flame = done(hp("CandleFlame", Vector3.new(0.15, 0.25, 0.15), cx, 0.83, cz, Color3.fromRGB(255, 170, 60), { Material = Enum.Material.Neon, CanCollide = false }), "heavy")
-		light(flame, "PointLight", { Range = 6, Brightness = 0.8, Color = Color3.fromRGB(255, 170, 90), Enabled = false })
+	window("study", 0, 5, -7, "Z", 5, 4, 1)
+	window("study_back", -5, 5, 7, "Z", 3, 3, -1)
+	hp("Rug", Vector3.new(5, 0.1, 3.4), -1.5, 0.05, 1, Color3.fromRGB(100, 42, 38), { Material = Enum.Material.Fabric })
+	hp("Bookshelf", Vector3.new(1.2, 7, 4.4), -7.2, 3.5, -3.5, Color3.fromRGB(70, 50, 36), { Material = Enum.Material.Wood })
+	for k = 0, 3 do
+		hp("Books", Vector3.new(0.9, 1.2, 3.8), -7, 1.4 + k * 1.6, -3.5, Color3.fromRGB(70 + k * 20, 40 + k * 8, 36), no)
 	end
-	-- MIMIC: the white-noise machine on the dresser.
-	hp("Dresser", Vector3.new(1.6, 3, 3), -7, 1.5, -3, Color3.fromRGB(90, 64, 44), { Material = Enum.Material.Wood })
-	station(hp("NoiseMachine", Vector3.new(0.9, 0.5, 0.9), -7, 3.25, -3.5, Color3.fromRGB(40, 40, 44)), "beeper", "White-noise machine", Vector3.new(-4.5, 3, -3.5))
-	local noiseOn = done(hp("NoiseMachineLight", Vector3.new(0.5, 0.06, 0.5), -7, 3.52, -3.5, Color3.fromRGB(90, 170, 255), { Material = Enum.Material.Neon, CanCollide = false }), "beeper")
-	light(noiseOn, "PointLight", { Range = 5, Brightness = 0.6, Color = Color3.fromRGB(90, 170, 255), Enabled = false })
+	hp("Armchair", Vector3.new(2.6, 1.6, 2.6), 4.5, 0.8, -4.2, Color3.fromRGB(70, 46, 44), { Material = Enum.Material.Fabric })
+	hp("ArmchairBack", Vector3.new(2.6, 2.6, 0.6), 4.5, 2.1, -5.4, Color3.fromRGB(70, 46, 44), { Material = Enum.Material.Fabric })
+	hp("Uniform", Vector3.new(1.8, 2.4, 0.3), -7.6, 5, 2, Color3.fromRGB(236, 234, 226), { Material = Enum.Material.Fabric })
+	hp("UniformStripe", Vector3.new(1.82, 0.2, 0.32), -7.6, 4.6, 2, Color3.fromRGB(240, 186, 24), { Material = Enum.Material.Neon })
+	frame("Portrait", 7.75, 5.5, 3.5, 2.2, 3, "X", Color3.fromRGB(70, 66, 58))
+	local studyLamp = hp("DeskLamp", Vector3.new(0.6, 0.5, 0.6), -6.5, 3.1, 2.6, Color3.fromRGB(255, 220, 170), { Material = Enum.Material.Neon, CanCollide = false })
+	light(studyLamp, "PointLight", { Range = 9, Brightness = 0.5, Color = Color3.fromRGB(255, 205, 150) })
 
-	---------------------------------------------------------------- hallway (x 8..14, z -7..21)
-	hp("HallFloor", Vector3.new(6, 0.4, 28), 11, -0.2, 7, Color3.fromRGB(96, 72, 52), { Material = Enum.Material.WoodPlanks })
-	hp("HallRunner", Vector3.new(2.6, 0.1, 22), 11, 0.05, 8, Color3.fromRGB(70, 46, 40), { Material = Enum.Material.Fabric })
-	hp("HouseCeiling", Vector3.new(22, 0.4, 28), 19, 9.2, 7, Color3.fromRGB(190, 186, 176))
+	-- Hallway (x 8..14, z -7..21): front door at the north end, thermostat, coat rack.
+	slab("HallFloor", 8, 14, -7, 21, 0, Color3.fromRGB(86, 64, 46), { Material = Enum.Material.WoodPlanks })
+	hp("HallRunner", Vector3.new(2.6, 0.1, 22), 11, 0.05, 8, Color3.fromRGB(64, 40, 36), { Material = Enum.Material.Fabric })
+	-- Ceiling only over the single-storey part; upstairs covers z 3..21.
+	slab("HouseCeiling", 8, 30, -7, 3, 9.4, Color3.fromRGB(165, 160, 150))
 	zWall("HallWallL", 8, 7, 21, {}, hallC)
 	zWall("HallWallR", 14, -7, 21, {
 		{ Z0 = -4, Z1 = -0.5, Y0 = door.Y0, Y1 = door.Y1 },
@@ -5903,11 +6151,9 @@ local function buildHome(root)
 	xWall("HallEnd", -7, 8, 14, { { X0 = 9.5, X1 = 12.5, Y0 = 4, Y1 = 7 } }, hallC)
 	window("hall", 11, 5.5, -7, "Z", 3, 3, 1)
 	xWall("HallFront", 21, 8, 14, {}, hallC)
-	local bulb = hp("HallBulb", Vector3.new(0.6, 0.6, 0.6), 11, 8.6, 6, Color3.fromRGB(255, 230, 180), { Material = Enum.Material.Neon, CanCollide = false, Shape = Enum.PartType.Ball })
-	light(bulb, "PointLight", { Range = 16, Brightness = 0.55, Color = Color3.fromRGB(255, 215, 160) })
-	CollectionService:AddTag(bulb, "GM_FlickerLamp")
+	CollectionService:AddTag(bulb("HallBulb", 11, 8.6, 6, 14, 0.5, false), "GM_FlickerLamp")
 	-- GHOST: a shadow at the front door; a salt line keeps it out.
-	station(hp("FrontDoor", Vector3.new(4, 7.5, 0.3), 11, 3.75, 20.65, Color3.fromRGB(86, 56, 36), { Material = Enum.Material.Wood }), "shadow", "Front door", Vector3.new(11, 3, 16))
+	station(hp("FrontDoor", Vector3.new(4, 7.5, 0.3), 11, 3.75, 20.65, Color3.fromRGB(76, 50, 32), { Material = Enum.Material.Wood }), "shadow", "Front door", Vector3.new(11, 3, 16))
 	hp("DoorKnob", Vector3.new(0.3, 0.3, 0.3), 12.4, 3.6, 20.45, Color3.fromRGB(200, 170, 90), { Material = Enum.Material.Metal, CanCollide = false })
 	sign(hp("ShadowBody", Vector3.new(1.6, 4.6, 0.5), 11, 2.5, 17.6, Color3.fromRGB(4, 4, 6), { CanCollide = false, Transparency = 0.12, CastShadow = false }), "shadow")
 	sign(hp("ShadowHead", Vector3.new(1.3, 1.3, 1.3), 11, 5.5, 17.6, Color3.fromRGB(4, 4, 6), { CanCollide = false, Transparency = 0.12, CastShadow = false, Shape = Enum.PartType.Ball }), "shadow")
@@ -5915,58 +6161,261 @@ local function buildHome(root)
 	-- FROST WRAITH: the thermostat; the frost shows on the living room window.
 	station(hp("Thermostat", Vector3.new(0.25, 1, 0.7), 8.33, 4.5, 12, Color3.fromRGB(225, 220, 205)), "cold", "Thermostat", Vector3.new(11, 3, 12))
 	done(hp("ThermostatOn", Vector3.new(0.05, 0.35, 0.45), 8.48, 4.6, 12, Color3.fromRGB(255, 140, 40), { Material = Enum.Material.Neon, CanCollide = false }), "cold")
-	-- DOPPELGANGER: the hallway mirror (a sheet covers it).
-	station(hp("Mirror", Vector3.new(0.1, 3.6, 2.2), 13.75, 5, 5, Color3.fromRGB(190, 200, 205), { Material = Enum.Material.Glass, Reflectance = 0.5 }), "duplicate", "Hallway mirror", Vector3.new(10.5, 3, 5))
-	hp("MirrorFrame", Vector3.new(0.12, 3.9, 2.5), 13.8, 5, 5, Color3.fromRGB(60, 44, 30), { CanCollide = false })
-	sign(hp("MirrorFigure", Vector3.new(0.04, 2.8, 1.1), 13.68, 4.9, 5, Color3.fromRGB(10, 10, 12), { CanCollide = false, Transparency = 0.3 }), "duplicate")
-	done(hp("MirrorSheet", Vector3.new(0.2, 4.3, 2.8), 13.6, 5, 5, Color3.fromRGB(235, 232, 224), { CanCollide = false, Material = Enum.Material.Fabric }), "duplicate")
+	hp("CoatRack", Vector3.new(0.3, 6, 0.3), 13.4, 3, 18.5, Color3.fromRGB(60, 44, 32), no)
+	hp("Coat", Vector3.new(1.1, 2.8, 0.8), 13.3, 4.2, 18.5, Color3.fromRGB(40, 44, 50), { Material = Enum.Material.Fabric, CanCollide = false })
+	frame("HallPicture", 8.25, 5.5, 2, 1.6, 2, "X", Color3.fromRGB(60, 70, 64))
+	noise(11, 8, 0)
 
-	---------------------------------------------------------------- bathroom (x 14..24, z -7..3)
-	hp("BathFloor", Vector3.new(10, 0.4, 10), 19, -0.2, -2, Color3.fromRGB(200, 205, 200), { Material = Enum.Material.Slate })
+	-- Bathroom (x 14..24, z -7..3)
+	slab("BathFloor", 14, 24, -7, 3, 0, Color3.fromRGB(190, 195, 190), { Material = Enum.Material.Slate })
 	xWall("BathFront", -7, 14, 24, { { X0 = 17, X1 = 21, Y0 = 5.5, Y1 = 7.5 } })
 	window("bath", 19, 6.5, -7, "Z", 4, 2, 1, true)
 	zWall("BathWallR", 24, -7, 3, {})
 	xWall("LivingSplit", 3, 14, 30, {})
-	hp("Bathtub", Vector3.new(6, 1.8, 3), 19, 0.9, -5.3, Color3.fromRGB(235, 235, 230))
-	local water = hp("BathWater", Vector3.new(5.4, 0.1, 2.4), 19, 1.65, -5.3, Color3.fromRGB(150, 180, 200), { CanCollide = false })
+	hp("Bathtub", Vector3.new(6, 1.8, 3), 19, 0.9, -5.3, Color3.fromRGB(225, 225, 220))
+	local water = hp("BathWater", Vector3.new(5.4, 0.1, 2.4), 19, 1.65, -5.3, Color3.fromRGB(110, 130, 120), { CanCollide = false })
 	water:SetAttribute("NormalColor", water.Color)
 	local toxic = sign(hp("ToxicGlow", Vector3.new(5.3, 0.12, 2.3), 19, 1.7, -5.3, Color3.fromRGB(90, 255, 80), { Material = Enum.Material.Neon, CanCollide = false }), "radioactive")
 	light(toxic, "PointLight", { Range = 16, Brightness = 1.4, Color = Color3.fromRGB(110, 255, 90), Enabled = false })
-	hp("Toilet", Vector3.new(1.4, 1.6, 2), 22.8, 0.8, 1.6, Color3.fromRGB(235, 235, 230))
-	hp("Sink", Vector3.new(1.4, 0.4, 1.8), 23, 3, -1, Color3.fromRGB(235, 235, 230))
+	hp("Toilet", Vector3.new(1.4, 1.6, 2), 22.8, 0.8, 1.6, Color3.fromRGB(225, 225, 220))
+	hp("Sink", Vector3.new(1.4, 0.4, 1.8), 23, 3, -1, Color3.fromRGB(225, 225, 220))
 	-- TOXIC WASTE: iodine pills in the medicine cabinet.
-	station(hp("MedicineCabinet", Vector3.new(0.5, 2, 1.6), 23.6, 5.4, -1, Color3.fromRGB(240, 240, 236)), "radioactive", "Medicine cabinet", Vector3.new(20.5, 3, -1))
+	station(hp("MedicineCabinet", Vector3.new(0.5, 2, 1.6), 23.6, 5.4, -1, Color3.fromRGB(230, 230, 226)), "radioactive", "Medicine cabinet", Vector3.new(20.5, 3, -1))
 	hp("CabinetCross", Vector3.new(0.05, 0.6, 0.2), 23.33, 5.6, -1, Color3.fromRGB(200, 40, 40), no)
 	hp("CabinetCross2", Vector3.new(0.05, 0.2, 0.6), 23.33, 5.6, -1, Color3.fromRGB(200, 40, 40), no)
+	bulb("BathBulb", 19, 8.6, -2, 11, 0.35, true)
 
-	---------------------------------------------------------------- living room + kitchen (x 14..30, z 3..21)
-	hp("LivingFloor", Vector3.new(16, 0.4, 18), 22, -0.2, 12, Color3.fromRGB(104, 78, 56), { Material = Enum.Material.WoodPlanks })
-	zWall("LivingWallR", 30, 3, 21, { { Z0 = 8, Z1 = 13, Y0 = 3, Y1 = 7 } })
-	xWall("LivingBack", 21, 14, 30, { { X0 = 21, X1 = 27, Y0 = 4, Y1 = 7 } })
+	-- Living room + kitchen (x 14..30, z 3..21); the door in the east wall leads to the stairs.
+	slab("LivingFloor", 14, 30, 3, 21, 0, Color3.fromRGB(94, 70, 50), { Material = Enum.Material.WoodPlanks })
+	zWall("LivingWallR", 30, 3, 21, { { Z0 = 3.6, Z1 = 6.6, Y0 = door.Y0, Y1 = door.Y1 } })
+	xWall("LivingBack", 21, 14, 30, { { X0 = 15.5, X1 = 19.5, Y0 = 3, Y1 = 7 }, { X0 = 21, X1 = 27, Y0 = 4, Y1 = 7 } })
 	window("kitchen", 24, 5.5, 21, "Z", 6, 3, -1)
-	window("living", 30, 5, 10.5, "X", 5, 4, -1)
-	local frost = sign(hp("FrostWindow", Vector3.new(0.15, 3.8, 5), 29.6, 5.1, 10.5, Color3.fromRGB(210, 235, 255), { Material = Enum.Material.Ice, Transparency = 0.15, CanCollide = false }), "cold")
+	window("living", 17.5, 5, 21, "Z", 4, 4, -1)
+	local frost = sign(hp("FrostWindow", Vector3.new(4, 3.8, 0.15), 17.5, 5.1, 20.6, Color3.fromRGB(210, 235, 255), { Material = Enum.Material.Ice, Transparency = 0.15, CanCollide = false }), "cold")
 	light(frost, "PointLight", { Range = 14, Brightness = 0.9, Color = Color3.fromRGB(150, 200, 255), Enabled = false })
-	hp("Sofa", Vector3.new(2.6, 2, 6), 22.5, 1, 15, Color3.fromRGB(70, 60, 80), { Material = Enum.Material.Fabric })
-	hp("SofaBack", Vector3.new(0.8, 3.2, 6), 21.4, 1.6, 15, Color3.fromRGB(70, 60, 80), { Material = Enum.Material.Fabric })
-	hp("TVStand", Vector3.new(1.6, 2, 4.4), 29, 1, 15, Color3.fromRGB(50, 40, 32), { Material = Enum.Material.Wood })
-	hp("TVBody", Vector3.new(0.6, 2.7, 4.1), 29.2, 3.35, 15, Color3.fromRGB(25, 25, 28))
+	hp("Sofa", Vector3.new(2.6, 2, 6), 22.5, 1, 13, Color3.fromRGB(62, 52, 70), { Material = Enum.Material.Fabric })
+	hp("SofaBack", Vector3.new(0.8, 3.2, 6), 21.4, 1.6, 13, Color3.fromRGB(62, 52, 70), { Material = Enum.Material.Fabric })
+	hp("TVStand", Vector3.new(1.6, 2, 4.4), 29, 1, 13, Color3.fromRGB(46, 36, 28), { Material = Enum.Material.Wood })
+	hp("TVBody", Vector3.new(0.6, 2.7, 4.1), 29.2, 3.35, 13, Color3.fromRGB(25, 25, 28))
 	-- STATIC HEAD: the TV turns itself on; tin foil shuts it up.
-	local screen = station(hp("TV", Vector3.new(0.1, 2.3, 3.7), 28.86, 3.35, 15, Color3.fromRGB(10, 10, 12)), "radio", "Television", Vector3.new(25.5, 3, 15))
+	local screen = station(hp("TV", Vector3.new(0.1, 2.3, 3.7), 28.86, 3.35, 13, Color3.fromRGB(10, 10, 12)), "radio", "Television", Vector3.new(25.5, 3, 13))
 	light(screen, "PointLight", { Name = "Light", Range = 16, Brightness = 1.5, Color = Color3.fromRGB(200, 210, 230), Enabled = false })
 	screen:SetAttribute("Mode", "static")
-	done(hp("TVFoil", Vector3.new(0.9, 2.9, 4.4), 29.1, 3.35, 15, Color3.fromRGB(200, 200, 205), { Material = Enum.Material.Foil, CanCollide = false }), "radio")
-	local floorLamp = hp("FloorLampShade", Vector3.new(1.4, 1.2, 1.4), 16, 6, 19.5, Color3.fromRGB(240, 220, 180), { Material = Enum.Material.Neon, CanCollide = false })
+	done(hp("TVFoil", Vector3.new(0.9, 2.9, 4.4), 29.1, 3.35, 13, Color3.fromRGB(200, 200, 205), { Material = Enum.Material.Foil, CanCollide = false }), "radio")
+	local floorLamp = hp("FloorLampShade", Vector3.new(1.4, 1.2, 1.4), 16, 6, 19.5, Color3.fromRGB(240, 210, 170), { Material = Enum.Material.Neon, CanCollide = false })
 	hp("FloorLampPole", Vector3.new(0.2, 5.4, 0.2), 16, 2.7, 19.5, Color3.fromRGB(40, 40, 40), no)
-	light(floorLamp, "PointLight", { Range = 14, Brightness = 0.45, Color = Color3.fromRGB(255, 205, 150) })
-	-- Kitchen corner: counter, fridge, table
-	hp("Counter", Vector3.new(8, 3, 1.8), 24, 1.5, 20, Color3.fromRGB(180, 175, 160))
-	hp("Fridge", Vector3.new(2.4, 7, 2.4), 28.5, 3.5, 19.5, Color3.fromRGB(220, 222, 220))
-	hp("KitchenTable", Vector3.new(3, 0.3, 3), 19, 2.8, 8, Color3.fromRGB(120, 90, 60), { Material = Enum.Material.Wood })
-	hp("KitchenTableLeg", Vector3.new(0.4, 2.7, 0.4), 19, 1.35, 8, Color3.fromRGB(90, 70, 50), no)
+	light(floorLamp, "PointLight", { Range = 12, Brightness = 0.35, Color = Color3.fromRGB(255, 200, 140) })
+	hp("Counter", Vector3.new(8, 3, 1.8), 24, 1.5, 20, Color3.fromRGB(160, 155, 140))
+	hp("Fridge", Vector3.new(2.4, 7, 2.4), 28.5, 3.5, 19.5, Color3.fromRGB(205, 208, 205))
+	hp("KitchenTable", Vector3.new(3, 0.3, 3), 19, 2.8, 7, Color3.fromRGB(110, 82, 56), { Material = Enum.Material.Wood })
+	hp("KitchenTableLeg", Vector3.new(0.4, 2.7, 0.4), 19, 1.35, 7, Color3.fromRGB(86, 66, 46), no)
+	frame("LivingPicture", 14.25, 5.5, 13, 3, 2, "X", Color3.fromRGB(80, 60, 50))
 	-- SCUTTLER: something in the walls behind the vent; a trap in front of it.
-	station(hp("Trap", Vector3.new(0.1, 0.9, 1.8), 14.25, 0.8, 18, Color3.fromRGB(120, 120, 124), { Material = Enum.Material.DiamondPlate }), "runner", "Wall vent", Vector3.new(17, 3, 16.5))
-	done(hp("MouseTrap", Vector3.new(0.7, 0.15, 1.1), 15.1, 0.08, 18, Color3.fromRGB(170, 130, 80), { Material = Enum.Material.Wood, CanCollide = false }), "runner")
+	station(hp("Trap", Vector3.new(0.1, 0.9, 1.8), 14.25, 0.8, 17, Color3.fromRGB(120, 120, 124), { Material = Enum.Material.DiamondPlate }), "runner", "Wall vent", Vector3.new(17, 3, 16.5))
+	done(hp("MouseTrap", Vector3.new(0.7, 0.15, 1.1), 15.1, 0.08, 17, Color3.fromRGB(170, 130, 80), { Material = Enum.Material.Wood, CanCollide = false }), "runner")
+	noise(22, 8, 12)
+
+	---------------------------------------------------------------- stairwell (x 30..38, z 3..21)
+	-- Landing by the living-room door; stairs up on the west side, down on the east side.
+	slab("StairLanding", 30, 38, 3, 6.6, 0, Color3.fromRGB(80, 60, 44), { Material = Enum.Material.WoodPlanks })
+	slab("UnderStairFloor", 30, 34, 6.6, 21, 0, Color3.fromRGB(72, 56, 42), { Material = Enum.Material.WoodPlanks })
+	xWall("StairSouth", 3, 30, 38, {}, hallC)
+	zWall("StairEast", 38, 3, 21, { { Z0 = 4, Z1 = 6, Y0 = 4, Y1 = 7 } }, hallC)
+	window("stairs", 38, 5.5, 5, "X", 2, 3, -1)
+	xWall("StairNorth", 21, 30, 38, {}, hallC)
+	zWall("StairSplit", 34, 6.6, 21, {}, hallC)
+	local steps = 14
+	local run = (18.6 - 6.6) / steps
+	for k = 1, steps do
+		local top = U * k / steps
+		hp("StepUp", Vector3.new(3.4, top, run), 32.1, top / 2, 6.6 + (k - 0.5) * run, Color3.fromRGB(84, 62, 44), { Material = Enum.Material.WoodPlanks })
+		local down = -U * k / steps -- cellar floor B = -U
+		if down - B > 0.05 then
+			hp("StepDown", Vector3.new(3.4, down - B, run), 35.9, (B + down) / 2, 6.6 + (k - 0.5) * run, Color3.fromRGB(70, 66, 60), { Material = Enum.Material.Concrete })
+		end
+	end
+	hp("StairRail", Vector3.new(0.2, 0.2, 12.6), 30.6, U * 0.5 + 3, 12.6, Color3.fromRGB(70, 50, 36), no, CFrame.Angles(math.atan2(U, 12), 0, 0))
+	CollectionService:AddTag(bulb("StairBulb", 34, 8.5, 4.8, 12, 0.35, true), "GM_FlickerLamp")
+	noise(32, 14, 12)
+
+	---------------------------------------------------------------- upstairs (floor y 9.4, x 8..38, z 3..21)
+	local upFloor = Color3.fromRGB(88, 66, 48)
+	slab("UpFloor", 8, 30.4, 3, 21, U, upFloor, { Material = Enum.Material.WoodPlanks })
+	slab("UpFloorEast", 33.8, 38, 3, 21, U, upFloor, { Material = Enum.Material.WoodPlanks })
+	slab("UpFloorLanding", 30.4, 33.8, 3, 6.6, U, upFloor, { Material = Enum.Material.WoodPlanks })
+	slab("UpFloorStairTop", 30.4, 33.8, 18.6, 21, U, upFloor, { Material = Enum.Material.WoodPlanks })
+	slab("Roof", 8, 38, 3, 21, U + 9.4, Color3.fromRGB(150, 146, 136))
+	-- Outer walls
+	xWall("UpSouth", 3, 8, 38, { { X0 = 13.5, X1 = 17.5, Y0 = 3.5, Y1 = 6.5 }, { X0 = 24.5, X1 = 27.5, Y0 = 3.5, Y1 = 6.5 } }, upC, U)
+	window("bedroom", 15.5, U + 5, 3, "Z", 4, 3, 1)
+	window("kids", 26, U + 5, 3, "Z", 3, 3, 1)
+	xWall("UpNorth", 21, 8, 38, { { X0 = 11, X1 = 13, Y0 = 4, Y1 = 6.5 }, { X0 = 25, X1 = 27, Y0 = 4, Y1 = 6.5 } }, upC, U)
+	window("landing_west", 12, U + 5.25, 21, "Z", 2, 2.5, -1)
+	window("landing_east", 26, U + 5.25, 21, "Z", 2, 2.5, -1)
+	zWall("UpWest", 8, 3, 21, {}, upC, U)
+	zWall("UpEast", 38, 3, 21, {}, upC, U)
+	-- Corridor wall (z 17) with doors to bedroom, kids' room and box room; the stairwell
+	-- between x 30.4 and 33.8 stays open to the corridor.
+	xWall("CorridorWallW", 17, 8, 30.4, { { X0 = 12, X1 = 15, Y0 = 0, Y1 = 7.5 }, { X0 = 25, X1 = 28, Y0 = 0, Y1 = 7.5 } }, upC, U)
+	xWall("CorridorWallE", 17, 33.8, 38, { { X0 = 34.6, X1 = 37.2, Y0 = 0, Y1 = 7.5 } }, upC, U)
+	zWall("KidsWallW", 22, 3, 17, {}, upC, U)
+	zWall("ShaftWallW", 30.4, 3, 17, {}, upC, U)
+	zWall("ShaftWallE", 33.8, 3, 17, {}, upC, U)
+	hp("ShaftRail", Vector3.new(3.4, 0.2, 0.2), 32.1, U + 3.4, 17, Color3.fromRGB(70, 50, 36), no)
+	-- Corridor: runner, pictures, two weak bulbs, the attic hatch, the mirror at the east end.
+	hp("UpRunner", Vector3.new(21, 0.1, 2.4), 19, U + 0.05, 19, Color3.fromRGB(70, 36, 36), { Material = Enum.Material.Fabric })
+	bulb("CorridorBulbW", 15, U + 8.4, 19, 12, 0.3, true)
+	bulb("CorridorBulbE", 35.5, U + 8.4, 19, 10, 0.25, true)
+	frame("CorridorPortrait", 20, U + 5, 20.75, 1.6, 2.2, "Z", Color3.fromRGB(64, 58, 50))
+	frame("CorridorPortrait2", 23.5, U + 5, 20.75, 1.6, 2.2, "Z", Color3.fromRGB(58, 52, 60))
+	-- DOPPELGANGER: the corridor mirror (a sheet covers it).
+	station(hp("Mirror", Vector3.new(0.1, 3.6, 2.2), 37.75, U + 5, 19, Color3.fromRGB(180, 190, 195), { Material = Enum.Material.Glass, Reflectance = 0.5 }), "duplicate", "Corridor mirror", Vector3.new(34.5, U + 3, 19))
+	hp("MirrorFrame", Vector3.new(0.12, 3.9, 2.5), 37.8, U + 5, 19, Color3.fromRGB(56, 40, 28), no)
+	sign(hp("MirrorFigure", Vector3.new(0.04, 2.8, 1.1), 37.68, U + 4.9, 19, Color3.fromRGB(10, 10, 12), { CanCollide = false, Transparency = 0.3 }), "duplicate")
+	done(hp("MirrorSheet", Vector3.new(0.2, 4.3, 2.8), 37.6, U + 5, 19, Color3.fromRGB(225, 222, 214), { CanCollide = false, Material = Enum.Material.Fabric }), "duplicate")
+	-- Decoy: the attic hatch with its pull cord; nailing it shut does nothing against anything.
+	station(hp("AtticHatch", Vector3.new(3, 0.15, 2.4), 19.5, U + 9.1, 19, Color3.fromRGB(110, 96, 78), { Material = Enum.Material.WoodPlanks }), "hatch", "Attic hatch", Vector3.new(19.5, U + 3, 19))
+	hp("HatchCord", Vector3.new(0.06, 2.4, 0.06), 20.6, U + 7.9, 19, Color3.fromRGB(200, 196, 180), no)
+	for _, dz in { -0.6, 0.6 } do
+		done(hp("HatchBoard", Vector3.new(3.6, 0.1, 0.4), 19.5, U + 8.95, 19 + dz, Color3.fromRGB(150, 120, 80), { CanCollide = false, Material = Enum.Material.Wood }), "hatch")
+	end
+	noise(19.5, U + 9.6, 19) -- in the attic
+	noise(28, U + 2, 19)
+
+	-- Bedroom (x 8..22, z 3..17): where the night ends. Dawn shows through its window.
+	local dawn = hp("Dawn", Vector3.new(4, 3, 0.1), 15.5, U + 5, 2.4, Color3.fromRGB(200, 210, 230), { Material = Enum.Material.Neon, Transparency = 0.2 })
+	light(dawn, "SurfaceLight", { Face = Enum.NormalId.Back, Range = 18, Brightness = 1.2, Color = Color3.fromRGB(190, 205, 235), Angle = 90 })
+	hp("BedFrame", Vector3.new(4.4, 1.2, 7.4), 17.5, U + 0.6, 7.6, Color3.fromRGB(72, 50, 36), { Material = Enum.Material.Wood })
+	hp("Headboard", Vector3.new(4.6, 3.4, 0.4), 17.5, U + 1.7, 3.7, Color3.fromRGB(64, 44, 32), { Material = Enum.Material.Wood })
+	local mattress = hp("Mattress", Vector3.new(4.2, 0.6, 7.2), 17.5, U + 1.5, 7.6, Color3.fromRGB(205, 202, 194))
+	prompt(mattress, "SleepPrompt", "Go to sleep", "Bed", Enum.KeyCode.E, 1.2, 8)
+	hp("Pillow", Vector3.new(3, 0.5, 1.4), 17.5, U + 2.05, 4.6, Color3.fromRGB(225, 225, 220), { Material = Enum.Material.Fabric })
+	hp("Blanket", Vector3.new(4.3, 0.35, 4.6), 17.5, U + 1.95, 9.2, Color3.fromRGB(56, 72, 100), { Material = Enum.Material.Fabric })
+	hp("Nightstand", Vector3.new(1.8, 2, 1.8), 20.8, U + 1, 4.4, Color3.fromRGB(82, 58, 40), { Material = Enum.Material.Wood })
+	local lamp = hp("LampShade", Vector3.new(0.9, 0.8, 0.9), 20.8, U + 2.9, 4.6, Color3.fromRGB(255, 215, 165), { Material = Enum.Material.Neon })
+	light(lamp, "PointLight", { Range = 10, Brightness = 0.5, Color = Color3.fromRGB(255, 200, 145) })
+	local clock = hp("AlarmClock", Vector3.new(0.9, 0.5, 0.4), 20.6, U + 2.25, 4, Color3.fromRGB(30, 30, 32))
+	label(clock, Enum.NormalId.Back, "03:13", Color3.fromRGB(255, 50, 40), Enum.Font.Code) -- faces the bed
+	hp("BedroomRug", Vector3.new(5, 0.1, 3.4), 12.2, U + 0.05, 10, Color3.fromRGB(110, 44, 40), { Material = Enum.Material.Fabric })
+	hp("Wardrobe", Vector3.new(1.8, 7, 4), 9.1, U + 3.5, 13.6, Color3.fromRGB(70, 50, 36), { Material = Enum.Material.Wood })
+	hp("WardrobeGap", Vector3.new(0.05, 6.6, 0.15), 10.02, U + 3.5, 13.6, Color3.fromRGB(5, 5, 6), no) -- the door stands ajar
+	frame("BedroomPicture", 21.75, U + 5.5, 11, 2.4, 1.8, "X", Color3.fromRGB(56, 64, 74))
+	-- FLESH MASS: something breathes under the bed; exorcism with candles around the rug.
+	local under = sign(hp("UnderBedGlow", Vector3.new(3.8, 0.1, 6.6), 17.5, U + 0.08, 7.6, Color3.fromRGB(150, 20, 20), { Material = Enum.Material.Neon, Transparency = 0.55, CanCollide = false }), "heavy")
+	light(under, "PointLight", { Range = 9, Brightness = 0.8, Color = Color3.fromRGB(255, 40, 30), Enabled = false })
+	station(hp("RitualBook", Vector3.new(0.8, 0.15, 1.1), 12.2, U + 0.12, 10, Color3.fromRGB(60, 20, 20), no), "heavy", "Ritual book", Vector3.new(12.2, U + 3, 13))
+	for k = 0, 4 do
+		local a = math.rad(k * 72)
+		local cx, cz = 12.2 + math.cos(a) * 1.8, 10 + math.sin(a) * 1.4
+		hp("Candle", Vector3.new(0.3, 0.7, 0.3), cx, U + 0.35, cz, Color3.fromRGB(225, 215, 190), no)
+		local flame = done(hp("CandleFlame", Vector3.new(0.15, 0.25, 0.15), cx, U + 0.83, cz, Color3.fromRGB(255, 170, 60), { Material = Enum.Material.Neon, CanCollide = false }), "heavy")
+		light(flame, "PointLight", { Range = 6, Brightness = 0.8, Color = Color3.fromRGB(255, 170, 90), Enabled = false })
+	end
+	-- MIMIC: the white-noise machine on the dresser.
+	hp("Dresser", Vector3.new(1.6, 3, 3), 9, U + 1.5, 6, Color3.fromRGB(82, 58, 40), { Material = Enum.Material.Wood })
+	station(hp("NoiseMachine", Vector3.new(0.9, 0.5, 0.9), 9, U + 3.25, 5.5, Color3.fromRGB(40, 40, 44)), "beeper", "White-noise machine", Vector3.new(11.5, U + 3, 5.5))
+	local noiseOn = done(hp("NoiseMachineLight", Vector3.new(0.5, 0.06, 0.5), 9, U + 3.52, 5.5, Color3.fromRGB(90, 170, 255), { Material = Enum.Material.Neon, CanCollide = false }), "beeper")
+	light(noiseOn, "PointLight", { Range = 5, Brightness = 0.6, Color = Color3.fromRGB(90, 170, 255), Enabled = false })
+	-- Decoy: garlic over the headboard.
+	station(hp("GarlicHook", Vector3.new(0.4, 0.4, 0.2), 17.5, U + 3.8, 3.4, Color3.fromRGB(120, 110, 90), no), "garlic", "Hook over the bed", Vector3.new(17.5, U + 3, 9))
+	done(hp("Garlic", Vector3.new(1.6, 0.9, 0.5), 17.5, U + 3.2, 3.6, Color3.fromRGB(235, 228, 200), { CanCollide = false, Material = Enum.Material.Fabric }), "garlic")
+	noise(15, U + 1, 12)
+
+	-- Kids' room (x 22..30.4, z 3..17): small bed, a rocking chair, dolls on a shelf.
+	hp("KidsBed", Vector3.new(3, 1.6, 5.6), 25, U + 0.8, 6.4, Color3.fromRGB(150, 110, 140))
+	hp("KidsBlanket", Vector3.new(3.1, 0.3, 3.2), 25, U + 1.75, 7.6, Color3.fromRGB(190, 150, 90), { Material = Enum.Material.Fabric })
+	-- The rocking chair rocks by itself (client: GM_Rock rotates the model about RockPivot).
+	local chair = Instance.new("Model")
+	chair.Name = "RockingChair"
+	chair.Parent = f
+	local wood = Color3.fromRGB(96, 70, 48)
+	part(chair, "Seat", Vector3.new(2.2, 0.3, 2.2), h * CFrame.new(28, U + 1.4, 13.5), wood, { Material = Enum.Material.Wood })
+	part(chair, "Back", Vector3.new(2.2, 3, 0.3), h * CFrame.new(28, U + 3, 14.6), wood, { Material = Enum.Material.Wood, CanCollide = false })
+	for _, x in { 27.1, 28.9 } do
+		part(chair, "Runner", Vector3.new(0.2, 0.3, 2.8), h * CFrame.new(x, U + 0.3, 13.8), Color3.fromRGB(80, 58, 40), no)
+		part(chair, "Leg", Vector3.new(0.2, 1.1, 0.2), h * CFrame.new(x, U + 0.85, 13.8), Color3.fromRGB(80, 58, 40), no)
+	end
+	chair.PrimaryPart = chair:FindFirstChild("Seat") :: BasePart
+	chair:SetAttribute("RockPivot", h * CFrame.new(28, U, 13.8))
+	chair:SetAttribute("RockBase", chair:GetPivot())
+	CollectionService:AddTag(chair, "GM_Rock")
+	hp("ToyBlock", Vector3.new(0.8, 0.8, 0.8), 25.5, U + 0.4, 11, Color3.fromRGB(200, 60, 50))
+	hp("ToyBlock", Vector3.new(0.8, 0.8, 0.8), 26.2, U + 0.4, 11.6, Color3.fromRGB(60, 120, 200))
+	hp("ToyBlock", Vector3.new(0.8, 0.8, 0.8), 25.8, U + 1.2, 11.2, Color3.fromRGB(230, 200, 60))
+	hp("DollShelf", Vector3.new(0.8, 0.2, 5), 22.6, U + 5, 11, Color3.fromRGB(96, 70, 48), { Material = Enum.Material.Wood })
+	-- Decoy: three dolls staring at the door; turning them to the wall does nothing.
+	station(hp("DollShelfFront", Vector3.new(0.1, 0.3, 5), 23, U + 5.1, 11, Color3.fromRGB(80, 58, 40), no), "dolls", "Doll shelf", Vector3.new(25.5, U + 3, 11))
+	for k = -1, 1 do
+		local z = 11 + k * 1.5
+		-- Facing the room (+X) until bought, then facing the wall.
+		undo(hp("Doll", Vector3.new(0.6, 1.2, 0.6), 22.7, U + 5.7, z, Color3.fromRGB(230, 220, 205), no), "dolls")
+		undo(hp("DollEyes", Vector3.new(0.05, 0.12, 0.4), 23.02, U + 6.05, z, Color3.fromRGB(10, 10, 12), { CanCollide = false, Material = Enum.Material.Neon }), "dolls")
+		done(hp("DollTurned", Vector3.new(0.6, 1.2, 0.6), 22.7, U + 5.7, z, Color3.fromRGB(200, 190, 175), no), "dolls")
+		done(hp("DollHair", Vector3.new(0.12, 0.7, 0.6), 23.02, U + 6, z, Color3.fromRGB(80, 50, 30), no), "dolls")
+	end
+	CollectionService:AddTag(bulb("KidsNightLight", 29.8, U + 1, 4, 7, 0.3, false), "GM_FlickerLamp")
+	noise(26, U + 2, 14)
+
+	-- Box room (x 33.8..38, z 3..17): sheets over furniture, boxes.
+	hp("SheetedChair", Vector3.new(2.2, 3.2, 2.2), 36, U + 1.6, 6, Color3.fromRGB(215, 212, 204), { Material = Enum.Material.Fabric })
+	hp("SheetedMirror", Vector3.new(0.6, 5, 2.6), 37.4, U + 2.5, 11, Color3.fromRGB(205, 202, 194), { Material = Enum.Material.Fabric })
+	for k = 0, 2 do
+		hp("Box", Vector3.new(1.8, 1.4, 1.8), 35, U + 0.7 + k * 1.4, 14.5, Color3.fromRGB(150, 120, 80 + k * 6), { Material = Enum.Material.Cardboard })
+	end
+	noise(36, U + 2, 9)
+
+	---------------------------------------------------------------- cellar (floor y -9.4, x 14..38, z 3..21)
+	slab("CellarFloor", 14, 38, 3, 21, B, Color3.fromRGB(60, 60, 58), { Material = Enum.Material.Concrete })
+	zWall("CellarWest", 14, 3, 21, {}, cellarC, B, 9)
+	zWall("CellarEast", 38, 3, 21, {}, cellarC, B, 9)
+	xWall("CellarSouth", 3, 14, 38, {}, cellarC, B, 9)
+	xWall("CellarNorth", 21, 14, 38, {}, cellarC, B, 9)
+	-- The boiler hums and glows; one bulb swings on its cord.
+	local boiler = hp("Boiler", Vector3.new(4, 3, 3), 17, B + 3, 6, Color3.fromRGB(70, 74, 76), { Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder }, CFrame.Angles(0, 0, math.rad(90)))
+	local burner = hp("BoilerGlow", Vector3.new(0.8, 0.5, 0.1), 17, B + 1.2, 4.45, Color3.fromRGB(255, 110, 40), { Material = Enum.Material.Neon, CanCollide = false })
+	light(burner, "PointLight", { Range = 8, Brightness = 0.7, Color = Color3.fromRGB(255, 110, 50) })
+	local hum = Instance.new("Sound")
+	hum.Name = "BoilerHum"
+	hum.SoundId = Sounds.Hum
+	hum.Volume = 0.3
+	hum.PlaybackSpeed = 0.6
+	hum.Looped = true
+	hum.RollOffMaxDistance = 30
+	hum.Playing = true
+	hum.Parent = boiler
+	local cord = hp("BulbCord", Vector3.new(0.06, 2, 0.06), 25, B + 7.6, 12, Color3.fromRGB(30, 30, 30), no)
+	local cellarBulb = bulb("CellarBulb", 25, B + 6.4, 12, 16, 0.45, true)
+	for _, p in { cellarBulb, cord } do
+		p:SetAttribute("SwingPivot", h * CFrame.new(25, B + 8.6, 12))
+		p:SetAttribute("SwingBase", p.CFrame)
+	end
+	CollectionService:AddTag(cellarBulb, "GM_Swing")
+	CollectionService:AddTag(cord, "GM_Swing")
+	for k = 0, 2 do
+		hp("Shelf", Vector3.new(8, 0.2, 1.4), 22, B + 1.5 + k * 2, 20.2, Color3.fromRGB(80, 62, 44), { Material = Enum.Material.Wood })
+		for j = 0, 4 do
+			hp("Jar", Vector3.new(0.6, 0.9, 0.6), 18.8 + j * 1.6, B + 2.05 + k * 2, 20.2, Color3.fromRGB(120 + j * 12, 110, 60 + k * 30), { Material = Enum.Material.Glass, Transparency = 0.3, CanCollide = false })
+		end
+	end
+	hp("WashingMachine", Vector3.new(2.4, 3, 2.4), 22, B + 1.5, 4.4, Color3.fromRGB(200, 200, 196))
+	hp("OldChest", Vector3.new(3, 2, 1.8), 30, B + 1, 19.6, Color3.fromRGB(70, 50, 34), { Material = Enum.Material.Wood })
+	local puddle = hp("Puddle", Vector3.new(3, 0.05, 2.4), 29, B + 0.03, 9, Color3.fromRGB(20, 22, 24), { Material = Enum.Material.Glass, Reflectance = 0.3, CanCollide = false })
+	local drip = Instance.new("Sound")
+	drip.Name = "Drip"
+	drip.SoundId = Sounds.Drip
+	drip.Volume = 0.45
+	drip.Looped = true
+	drip.RollOffMaxDistance = 34
+	drip.Playing = true
+	drip.Parent = puddle
+	-- Decoy: the fuse box; resetting it does nothing against what is in the house.
+	station(hp("FuseBox", Vector3.new(0.5, 2.2, 1.6), 14.45, B + 5, 12, Color3.fromRGB(110, 114, 110), { Material = Enum.Material.DiamondPlate }), "fuses", "Fuse box", Vector3.new(17, B + 3, 12))
+	done(hp("FuseLamp", Vector3.new(0.05, 0.3, 0.3), 14.72, B + 5.6, 12.5, Color3.fromRGB(80, 255, 120), { Material = Enum.Material.Neon, CanCollide = false }), "fuses")
+	-- Decoy: holy water on the cellar stairs.
+	station(hp("HolyWater", Vector3.new(0.5, 0.8, 0.5), 37, B + 0.4, 20, Color3.fromRGB(170, 190, 220), { Material = Enum.Material.Glass, Transparency = 0.2 }), "holywater", "Bottle of holy water", Vector3.new(35, B + 3, 19.5))
+	done(hp("WetStep", Vector3.new(3.2, 0.03, 2), 35.9, B + 0.02, 19.6, Color3.fromRGB(40, 50, 70), { CanCollide = false, Reflectance = 0.3 }), "holywater")
+	noise(30, B + 2, 15)
+	noise(18, B + 2, 18)
 
 	---------------------------------------------------------------- scare stage (below)
 	-- A closed black room far below the house; HomeNight puts the true forms of
@@ -7650,6 +8099,8 @@ put("server", "ModuleScript", "HomeNight", [==[
 -- HomeNight: switches the house (WorldBuilder.buildHome) for the night at home.
 -- Every threat (HomeCatalog) has a station with a CurePrompt, sign parts (HomeSign)
 -- and a looping sound while active, and done parts (HomeDone) once it was countered.
+-- Decoys (HomeCatalog.Decoys) are stations too; buying one only changes how it looks
+-- (HomeDone shown, HomeUndo hidden). All stations are on offer every night.
 -- It also puts the true forms of uncountered threats on the scare stage below.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -7678,6 +8129,7 @@ local home: Instance? = nil
 local stations = {} -- [variant] = station part
 local signs = {} -- [variant] = { parts }
 local dones = {} -- [variant] = { parts }
+local undos = {} -- [id] = { parts shown until the action was bought }
 local sounds = {} -- [variant] = Sound
 local scares = {} -- spawned true forms
 
@@ -7695,6 +8147,7 @@ function HomeNight.Setup(folder: Instance)
 	table.clear(stations)
 	table.clear(signs)
 	table.clear(dones)
+	table.clear(undos)
 	for _, d in folder:GetDescendants() do
 		if d:IsA("BasePart") then
 			local v = d:GetAttribute("HomeStation")
@@ -7711,6 +8164,19 @@ function HomeNight.Setup(folder: Instance)
 				dones[v] = dones[v] or {}
 				table.insert(dones[v], d)
 			end
+			v = d:GetAttribute("HomeUndo")
+			if v then
+				undos[v] = undos[v] or {}
+				table.insert(undos[v], d)
+			end
+		end
+	end
+	for id, action in HomeCatalog.Decoys do
+		local st = stations[id]
+		local pp = st and st:FindFirstChild("CurePrompt") :: ProximityPrompt?
+		if pp then
+			pp.ActionText = string.format("%s ($%d)", action.Cure, action.Price)
+			pp.HoldDuration = action.Hold or 0.8
 		end
 	end
 	for variant, threat in HomeCatalog.Threats do
@@ -7777,13 +8243,27 @@ end
 
 -- Everything calm: no signs, no sounds, nothing countered, prompts off. Morning light off
 -- unless `dawn` (the wake-up view).
+local function allIds(): { string }
+	local ids = {}
+	for id in HomeCatalog.Threats do
+		table.insert(ids, id)
+	end
+	for id in HomeCatalog.Decoys do
+		table.insert(ids, id)
+	end
+	return ids
+end
+
 function HomeNight.Reset(dawn: boolean?)
-	for variant in HomeCatalog.Threats do
+	for _, variant in allIds() do
 		for _, p in signs[variant] or {} do
 			show(p, false)
 		end
 		for _, p in dones[variant] or {} do
 			show(p, false)
+		end
+		for _, p in undos[variant] or {} do
+			show(p, true)
 		end
 		if sounds[variant] then
 			sounds[variant]:Stop()
@@ -7816,7 +8296,7 @@ function HomeNight.SetDawn(on: boolean)
 	end
 end
 
--- A threat shows itself: signs on, sound on, its prompt on.
+-- A threat shows itself: signs on, sound on.
 function HomeNight.Activate(variant: string)
 	for _, p in signs[variant] or {} do
 		show(p, true)
@@ -7829,9 +8309,15 @@ function HomeNight.Activate(variant: string)
 	elseif variant == "radioactive" then
 		setWater(true)
 	end
-	local pp = HomeNight.Prompt(variant)
-	if pp then
-		pp.Enabled = true
+end
+
+-- Every station is on offer (threat cures and decoys alike).
+function HomeNight.OpenAll()
+	for _, id in allIds() do
+		local pp = HomeNight.Prompt(id)
+		if pp then
+			pp.Enabled = true
+		end
 	end
 end
 
@@ -7842,6 +8328,9 @@ function HomeNight.Counter(variant: string)
 	end
 	for _, p in dones[variant] or {} do
 		show(p, true)
+	end
+	for _, p in undos[variant] or {} do
+		show(p, false)
 	end
 	if sounds[variant] then
 		sounds[variant]:Stop()
@@ -7859,7 +8348,7 @@ end
 
 -- Going to sleep: every prompt off, every sound off.
 function HomeNight.Silence()
-	for variant in HomeCatalog.Threats do
+	for _, variant in allIds() do
 		if sounds[variant] then
 			sounds[variant]:Stop()
 		end
@@ -8382,6 +8871,11 @@ local hint = text(gui, "Hint", {
 })
 maxText(hint, 34)
 
+-- Small screens (phones, consoles at low resolution) get a compact HUD: a one-line
+-- objective (tap it for the full text), one short status line on the right, no route
+-- dots, smaller tips and captions. applyLayout() at the end of the script switches it.
+local compact = false
+local objectiveOpen = false -- compact: the full objective text is shown (tapped)
 local objective = make("Frame", gui, {
 	Name = "Objective",
 	Position = UDim2.new(0, 16, 0, 64),
@@ -8679,18 +9173,25 @@ make("UIListLayout", shop, { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrde
 text(shop, "Title", { LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 36), Font = Enum.Font.GothamBlack, Text = "SUPPLY COUNTER", TextColor3 = Color3.fromRGB(230, 220, 170) })
 local shopInfo = text(shop, "Info", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 40) })
 maxText(shopInfo, 17)
-local grid = make("Frame", shop, { Name = "Grid", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 2 * 132 + 8), BackgroundTransparency = 1 })
+local grid = make("Frame", shop, { Name = "Grid", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 3 * 132 + 16), BackgroundTransparency = 1 })
 make("UIGridLayout", grid, { CellSize = UDim2.new(0.5, -4, 0, 132), CellPadding = UDim2.new(0, 8, 0, 8), SortOrder = Enum.SortOrder.LayoutOrder })
 local cards = {}
-for order, id in ScannerCatalog.Order do
-	local item = ScannerCatalog.Items[id]
+-- The four scanners and the utility belt (one more device slot for the whole crew).
+local shopItems = {}
+for _, id in ScannerCatalog.Order do
+	table.insert(shopItems, ScannerCatalog.Items[id])
+end
+table.insert(shopItems, ScannerCatalog.Belt)
+for order, item in shopItems do
+	local id = item.Id
+	local isBelt = id == ScannerCatalog.Belt.Id
 	local card = make("Frame", grid, { Name = id, LayoutOrder = order, BackgroundColor3 = Color3.fromRGB(32, 36, 34) })
 	corner(card, 8)
 	pad(card, 8)
 	make("Frame", card, { Name = "Swatch", Size = UDim2.new(0, 6, 1, 0), BackgroundColor3 = item.Color, BorderSizePixel = 0 })
 	local name = text(card, "Name", { Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(1, -70, 0, 22), Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, Text = item.Name })
 	maxText(name, 18)
-	local reads = text(card, "Reads", { Position = UDim2.new(0, 12, 0, 22), Size = UDim2.new(1, -70, 0, 18), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = item.Screen, Text = "Reads: " .. item.Detects })
+	local reads = text(card, "Reads", { Position = UDim2.new(0, 12, 0, 22), Size = UDim2.new(1, -70, 0, 18), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = item.Screen, Text = if isBelt then "Device slots: +1 for everyone" else "Reads: " .. item.Detects })
 	maxText(reads, 14)
 	local blurb = text(card, "Blurb", { Position = UDim2.new(0, 12, 0, 42), Size = UDim2.new(1, -70, 0, 32), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = Color3.fromRGB(190, 190, 180), Text = item.Blurb })
 	maxText(blurb, 13)
@@ -8749,13 +9250,21 @@ for order, id in ScannerCatalog.Order do
 	end)
 	cards[id] = { Card = card, Buy = buy }
 end
-local shopNote = text(shop, "Note", { LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 20), TextColor3 = Color3.fromRGB(180, 175, 160), Text = "Equip a scanner (1–4 or tap it), then use it next to a pickup." })
+local shopNote = text(shop, "Note", { LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 20), TextColor3 = Color3.fromRGB(180, 175, 160), Text = "Bought scanners go into the equipment locker next door. Pick what you carry there." })
 maxText(shopNote, 14)
 local closeButton = button(shop, "Close", "Close", Color3.fromRGB(90, 90, 100), 5)
 
 ---------------------------------------------------------------- subtitles & sound
+-- Two kinds of lines: hints that matter for the game (always shown) and captions that
+-- only describe a sound (`isSound`), shown only with captions switched on (off by
+-- default; the CC button / C key toggles them). Everyday sounds (engine, brakes,
+-- compactor, lockers) have no line at all.
+local soundCaptions = false
 local subToken = 0
-local function subtitle(msg: string, duration: number?)
+local function subtitle(msg: string, duration: number?, isSound: boolean?)
+	if isSound and not soundCaptions then
+		return
+	end
 	subToken += 1
 	local my = subToken
 	subText.Text = msg
@@ -8907,7 +9416,7 @@ local function objectiveFor(s): string?
 			return string.format("Something tore the compactor open overnight. Repair it at the truck's rear (%s) before the route.", money(s.RepairDue))
 		end
 		if s.ShopOpen then
-			return "Supply counter is open (left of the yard). Then board the truck at the cab door."
+			return "Supply counter is open (left of the yard); the equipment locker beside it decides what goes on your belt. Then board at the cab door."
 		end
 		if s.Load and s.Load.Bags > 0 then
 			return string.format("Yesterday's load (%d bag%s) is still in the truck: unload it at the rear, or just board the cab door to start the route.", s.Load.Bags, if s.Load.Bags == 1 then "" else "s")
@@ -8936,9 +9445,9 @@ local function objectiveFor(s): string?
 		return "Walk to the quarantine window. Then clock out at the time clock."
 	elseif s.Phase == "Home" and s.Home and not s.Home.Ending then
 		if #s.Home.Threats == 0 then
-			return "Night at home. Nothing followed you tonight. Go to bed."
+			return "Night at home. Nothing followed you tonight. Go to bed (upstairs)."
 		end
-		return "Night at home. Something followed you: find it, counter it (list on the right), then go to bed."
+		return "Night at home. Something followed you: watch for the signs (right), find what helps against it, then go to bed upstairs."
 	end
 	return nil
 end
@@ -9110,10 +9619,11 @@ local function closeShop()
 end
 
 local function renderShop(s)
-	shopInfo.Text = string.format("Wallet: %s     %d charges per scanner per night. Each reads only one kind of anomaly.", money(s.Wallet), ScannerCatalog.ChargesPerDay)
+	shopInfo.Text = string.format("Wallet: %s     Each crew member gets their own copy, battery for %d scans a night. Each reads only one kind of anomaly.", money(s.Wallet), ScannerCatalog.ChargesPerDay)
 	for id, c in cards do
-		local item = ScannerCatalog.Items[id]
-		local own = s.Owned and s.Owned[id]
+		local isBelt = id == ScannerCatalog.Belt.Id
+		local item = if isBelt then ScannerCatalog.Belt else ScannerCatalog.Items[id]
+		local own = if isBelt then s.BeltOwned else (s.Owned and s.Owned[id])
 		if own then
 			c.Buy.Text = "Owned"
 			c.Buy.BackgroundColor3 = Color3.fromRGB(70, 74, 72)
@@ -9154,14 +9664,22 @@ local function render(s)
 	local o = objectiveFor(s)
 	objective.Visible = o ~= nil
 	if o then
-		objText.Text = o
+		if compact and not objectiveOpen then
+			-- First sentence only; tap for the rest.
+			local first = string.match(o, "^(.-[%.%?!:])%s") or o
+			objText.Text = if #first < #o then first .. "  ▸" else o
+		else
+			objText.Text = o
+		end
 	end
 	stopLabel.Visible = s.Phase ~= "Intro" and s.Phase ~= "Complete"
 	walletLabel.Visible = s.Phase ~= "Intro" and s.Phase ~= "Complete"
 	-- Warnings: ● given, ○ left before the company terminates the contract.
 	local given = #(s.Strikes or {})
 	local pips = string.rep("●", given) .. string.rep("○", math.max(0, (s.StrikesMax or 3) - given))
-	walletLabel.Text = string.format('WALLET %s   <font color="%s">WARNINGS %s</font>', money(s.Wallet), if given > 0 then "#ff7a5a" else "#a8a8a8", pips)
+	walletLabel.Text = if compact
+		then string.format('%s  <font color="%s">%s</font>', money(s.Wallet), if given > 0 then "#ff7a5a" else "#a8a8a8", pips)
+		else string.format('WALLET %s   <font color="%s">WARNINGS %s</font>', money(s.Wallet), if given > 0 then "#ff7a5a" else "#a8a8a8", pips)
 	walletLabel.TextColor3 = if (s.Wallet or 0) < 0 then Color3.fromRGB(230, 90, 70) else Color3.fromRGB(150, 220, 150)
 	-- Tutorial tip on arrival, once per stop and run; hidden once the pickup is decided.
 	local tipKey = s.Coach and (tostring(s.RunId) .. ":" .. tostring(s.StopIndex)) or nil
@@ -9171,7 +9689,7 @@ local function render(s)
 		local my = tipToken
 		tipText.Text = "TIP — " .. s.Coach
 		tipFrame.Visible = true
-		task.delay(14, function()
+		task.delay(if compact then 7 else 14, function()
 			if tipToken == my then
 				tipFrame.Visible = false
 			end
@@ -9194,10 +9712,17 @@ local function render(s)
 		dots[k] = if k <= done then "●" elseif k == done + 1 then "◉" else "○"
 	end
 	progressLabel.Text = table.concat(dots, " ")
-	progressLabel.Visible = walletLabel.Visible and count > 0
+	progressLabel.Visible = walletLabel.Visible and count > 0 and not compact
 	local names = s.Crew or {}
 	local inCrew = table.find(s.CrewIds or {}, player.UserId) ~= nil
-	crewLabel.Visible = walletLabel.Visible
+	local partnerDown = false
+	for _, id in s.CrewIds or {} do
+		local p = Players:GetPlayerByUserId(id)
+		if p and p ~= player and p:GetAttribute("GM_Down") then
+			partnerDown = true
+		end
+	end
+	crewLabel.Visible = walletLabel.Visible and (not compact or partnerDown)
 	crewLabel.Text = if not inCrew
 		then "WATCHING — the crew is full"
 		elseif #names >= 2 then "CREW: " .. table.concat(names, " + ") .. (function()
@@ -9210,7 +9735,12 @@ local function render(s)
 			return ""
 		end)()
 		else "CREW: " .. (names[1] or player.DisplayName) .. " (a second player can join)"
-	if s.Phase == "AtStop" then
+	if compact then
+		stopLabel.Text = if s.Phase == "AtStop" then string.format("D%d · %d/%d", s.Day, s.StopIndex, s.StopCount)
+			elseif s.Phase == "Driving" then string.format("D%d · ROAD", s.Day)
+			elseif s.Phase == "Home" then string.format("D%d · HOME", s.Day)
+			else string.format("D%d · DEPOT", s.Day)
+	elseif s.Phase == "AtStop" then
 		stopLabel.Text = string.format("DAY %d · STOP %d/%d", s.Day, s.StopIndex, s.StopCount)
 	elseif s.Phase == "Driving" then
 		stopLabel.Text = string.format("DAY %d · ON THE ROAD", s.Day)
@@ -9240,6 +9770,8 @@ local function render(s)
 					c:Destroy()
 				end
 			end
+			-- Only what you notice, not what it is or what helps: that is in the files on
+			-- the PC (and every action in the house can be bought, useful or not).
 			for k, v in s.Home.Threats do
 				local th = HomeCatalog.Threats[v]
 				local ok = s.Home.Countered[v]
@@ -9251,18 +9783,21 @@ local function render(s)
 					RichText = true,
 					TextXAlignment = Enum.TextXAlignment.Left,
 					TextColor3 = if ok then Color3.fromRGB(130, 200, 140) else Color3.fromRGB(230, 225, 215),
-					Text = if ok
-						then string.format("✔ <b>%s</b> — countered", th.Name)
-						else string.format('☐ <b>%s</b> · %s<br/><font color="#b8b0a0">%s → %s ($%d)</font>', th.Name, th.Room, th.Sign, th.Cure, th.Price),
+					Text = if ok then string.format('<font color="#8a9a8a"><s>%s</s></font>  it stopped', th.Sign) else "• " .. th.Sign,
 				})
 				maxText(t, 14)
 			end
+			if #s.Home.Threats == 0 then
+				local calm = text(homePanel, "Calm", { LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 20), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(170, 175, 170), Text = "Nothing unusual. So far." })
+				maxText(calm, 14)
+			end
 			local bed = text(homePanel, "Bed", {
 				LayoutOrder = 99,
-				Size = UDim2.new(1, 0, 0, 20),
+				Size = UDim2.new(1, 0, 0, 36),
+				TextWrapped = true,
 				TextXAlignment = Enum.TextXAlignment.Left,
 				TextColor3 = Color3.fromRGB(150, 170, 210),
-				Text = "Bedroom: go to bed when you're done.",
+				Text = "What helps is in the files on the PC (study). Bedroom upstairs: go to bed when you're done.",
 			})
 			maxText(bed, 13)
 		end
@@ -9429,12 +9964,11 @@ local function nightCinematic(data)
 		-- Morning, in bed. Nobody remembers the drive home.
 		TweenService:Create(fade, TweenInfo.new(0.4), { BackgroundTransparency = 0 }):Play()
 		task.wait(0.6)
-		local home = Layout.Home
-		cam.CFrame = CFrame.lookAt((home * CFrame.new(3, 2.6, 5.6)).Position, (home * CFrame.new(1, 3.2, -7)).Position)
+		cam.CFrame = CFrame.lookAt(Layout.HomeWake.From.Position, Layout.HomeWake.To.Position)
 		title.Text = "YOU COME TO AT HOME"
 		fadeText(title, 0, 0.8)
 		TweenService:Create(fade, TweenInfo.new(1.2), { BackgroundTransparency = 1 }):Play()
-		TweenService:Create(cam, TweenInfo.new(3.5, Enum.EasingStyle.Sine), { CFrame = CFrame.lookAt((home * CFrame.new(3, 3.6, 4.6)).Position, (home * CFrame.new(0, 4.5, -7)).Position) }):Play()
+		TweenService:Create(cam, TweenInfo.new(3.5, Enum.EasingStyle.Sine), { CFrame = CFrame.lookAt(Layout.HomeWake.From2.Position, Layout.HomeWake.To2.Position) }):Play()
 		subtitle("[Night. You don't remember how you got home. The shift ended without you.]", 4)
 		task.wait(3.6)
 		fadeText(title, 1, 0.4)
@@ -9593,12 +10127,11 @@ local function homeMorning(data)
 	local cam = workspace.CurrentCamera
 	homePanel.Visible = false
 	cam.CameraType = Enum.CameraType.Scriptable
-	local home = Layout.Home
-	cam.CFrame = CFrame.lookAt((home * CFrame.new(3, 2.6, 5.6)).Position, (home * CFrame.new(1, 3.2, -7)).Position)
+	cam.CFrame = CFrame.lookAt(Layout.HomeWake.From.Position, Layout.HomeWake.To.Position)
 	title.Text = "MORNING"
 	fadeText(title, 0, 0.6)
 	TweenService:Create(fade, TweenInfo.new(1), { BackgroundTransparency = 1 }):Play()
-	TweenService:Create(cam, TweenInfo.new(2.8, Enum.EasingStyle.Sine), { CFrame = CFrame.lookAt((home * CFrame.new(3, 3.6, 4.6)).Position, (home * CFrame.new(0, 4.5, -7)).Position) }):Play()
+	TweenService:Create(cam, TweenInfo.new(2.8, Enum.EasingStyle.Sine), { CFrame = CFrame.lookAt(Layout.HomeWake.From2.Position, Layout.HomeWake.To2.Position) }):Play()
 	if (data.Count or 0) > 0 then
 		subtitle(string.format("[You barely slept. Your nerves will fray faster today (x%.2g).]", data.Shaken or 1), 3)
 	else
@@ -9798,7 +10331,7 @@ FxEvent.OnClientEvent:Connect(function(data)
 		task.spawn(homeScare, data)
 	elseif kind == "HomeSleep" then
 		TweenService:Create(fade, TweenInfo.new(0.9), { BackgroundTransparency = 0 }):Play()
-		subtitle("[The house is quiet. You fall asleep.]", 2)
+		subtitle("[The house is quiet. You fall asleep.]", 2, true)
 	elseif kind == "HomeMorning" then
 		task.spawn(homeMorning, data)
 	elseif kind == "TorchClick" then
@@ -9860,7 +10393,7 @@ FxEvent.OnClientEvent:Connect(function(data)
 		subtitle(if data.Carrier == player.UserId then "[The soggy bag tears as you jump — you drop it]" else "[The soggy bag tears and drops]", 3)
 	elseif kind == "Scuttle" then
 		playAt(data.Part, Sounds.Squeak, 0.5, 1)
-		subtitle("[Something skitters away on little legs]", 2.4)
+		subtitle("[Something skitters away on little legs]", 2.4, true)
 	elseif kind == "Repaired" then
 		playAt(data.Part, Sounds.Compact, 0.35)
 		if data.Covered then
@@ -9870,7 +10403,6 @@ FxEvent.OnClientEvent:Connect(function(data)
 		end
 	elseif kind == "AirBrake" then
 		playAt(data.Part, Sounds.AirBrake, 0.55)
-		subtitle("[Air brakes hiss]", 1.8)
 	elseif kind == "Place" then
 		-- Spawn / restart spot: settle locally (the client owns its character), then aim the camera.
 		task.spawn(function()
@@ -9913,20 +10445,16 @@ FxEvent.OnClientEvent:Connect(function(data)
 		end)
 	elseif kind == "TruckBeep" then
 		beepPattern(data.Part)
-		subtitle("[Reverse beeping — the truck, backing up]", 2.6)
 	elseif kind == "Engine" then
 		playAt(data.Part, if data.On then Sounds.EngineStart else Sounds.EngineStop, 0.8)
 		setEngineLoop(data.On, data.Part)
-		subtitle(if data.On then "[Truck engine starts]" else "[Truck engine shuts off — silence]", 2.4)
 	elseif kind == "Compact" then
 		slamBlade(data.Part)
 		playAt(data.Part, Sounds.Compact, 0.55)
-		subtitle("[The compactor crushes the load]", 2.6)
 		shake(0.35, 0.35)
 	elseif kind == "Stored" then
 		swingLockerDoor(data.Part)
 		playAt(data.Part, Sounds.Lock, 0.8)
-		subtitle("[The quarantine locker clicks shut]", 2.6)
 	elseif kind == "PickUp" then
 		playAt(data.Part, Sounds.PickUp, 0.7)
 	elseif kind == "Heavy" then
@@ -9943,8 +10471,12 @@ FxEvent.OnClientEvent:Connect(function(data)
 		openShop()
 	elseif kind == "Bought" then
 		playAt(data.Part, Sounds.Buy, 0.8)
-		local item = ScannerCatalog.Items[data.Scanner]
-		subtitle(string.format("[%s added to the crew's belts]", item and item.Name or "Scanner"), 2.6)
+		if data.Scanner == ScannerCatalog.Belt.Id then
+			subtitle("[Utility belt: one more device slot for everyone]", 2.6)
+		else
+			local item = ScannerCatalog.Items[data.Scanner]
+			subtitle(string.format("[%s bought — one for each of you, in the equipment locker]", item and item.Name or "Scanner"), 3)
+		end
 	elseif kind == "Scan" then
 		task.spawn(runScan, data)
 	elseif kind == "ScanEmpty" then
@@ -9970,7 +10502,7 @@ task.spawn(function()
 					if (b.Position - root.Position).Magnitude <= range and os.clock() - (lastSound[b] or 0) >= interval then
 						lastSound[b] = os.clock()
 						beepPattern(b)
-						subtitle("[Reverse beeping — from " .. tostring(b:GetAttribute("Source") or "somewhere close") .. "]", 3.2)
+						subtitle("[Reverse beeping — from " .. tostring(b:GetAttribute("Source") or "somewhere close") .. "]", 3.2, true)
 					end
 				end
 			end
@@ -9981,7 +10513,7 @@ task.spawn(function()
 					if (b.Position - root.Position).Magnitude <= range and os.clock() - (lastSound[b] or 0) >= interval then
 						lastSound[b] = os.clock()
 						playAt(b, Sounds[b:GetAttribute("Sound") or ""], 0.8, 4)
-						subtitle(string.format(b:GetAttribute("Text") or "[%s]", tostring(b:GetAttribute("Source") or "somewhere close")), 3.2)
+						subtitle(string.format(b:GetAttribute("Text") or "[%s]", tostring(b:GetAttribute("Source") or "somewhere close")), 3.2, true)
 					end
 				end
 			end
@@ -10036,7 +10568,7 @@ task.spawn(function()
 				if os.clock() - lastCold > 9 then
 					lastCold = os.clock()
 					play2D(Sounds.Cold, 0.5)
-					subtitle("[Your breath fogs. The torch stutters.]", 3)
+					subtitle("[Your breath fogs. The torch stutters.]", 3, true)
 				end
 			else
 				lamp.Brightness = 6
@@ -10216,6 +10748,22 @@ RunService.RenderStepped:Connect(function(dt)
 			local off = phase < 0.6 and math.noise(t * 9, seed) > 0
 			l.Enabled = not off
 			lamp.Material = if off then Enum.Material.SmoothPlastic else Enum.Material.Neon
+		end
+	end
+	-- At home: the empty rocking chair rocks, the cellar bulb swings on its cord.
+	for _, m in CollectionService:GetTagged("GM_Rock") do
+		local pivot, base = m:GetAttribute("RockPivot"), m:GetAttribute("RockBase")
+		if pivot and base and m:IsA("Model") and m:IsDescendantOf(workspace) then
+			local a = math.rad(9) * math.sin(t * 1.6)
+			m:PivotTo(pivot * CFrame.Angles(a, 0, 0) * pivot:ToObjectSpace(base))
+		end
+	end
+	for _, p in CollectionService:GetTagged("GM_Swing") do
+		local pivot, base = p:GetAttribute("SwingPivot"), p:GetAttribute("SwingBase")
+		if pivot and base and p:IsA("BasePart") and p:IsDescendantOf(workspace) then
+			local a = math.rad(7) * math.sin(t * 1.1)
+			local b = math.rad(4) * math.sin(t * 0.7 + 1)
+			p.CFrame = pivot * CFrame.Angles(b, 0, a) * pivot:ToObjectSpace(base)
 		end
 	end
 	-- True forms: ghosts drift up and down, flesh breathes, the mimic's eye blinks.
@@ -10576,7 +11124,7 @@ task.spawn(function()
 					if dist < 28 then
 						m:SetAttribute("Gone", true) -- local only
 						play2D(Sounds.Corrupt, 0.35)
-						subtitle(string.format("[Something from yesterday's load — the %s — was standing there]", string.lower(m:GetAttribute("Name") or "thing")), 3.4)
+						subtitle(string.format("[Something from yesterday's load — the %s — was standing there]", string.lower(m:GetAttribute("Name") or "thing")), 3.4, true)
 						for _, p in m:GetDescendants() do
 							if p:IsA("BasePart") then
 								TweenService:Create(p, TweenInfo.new(0.6), { Transparency = 1 }):Play()
@@ -10636,7 +11184,9 @@ RunService.RenderStepped:Connect(function()
 	nervesFill.Size = UDim2.fromScale(fear / 100, 1)
 	nervesFill.BackgroundColor3 = Color3.fromRGB(200, 160, 90):Lerp(Color3.fromRGB(220, 40, 40), math.clamp((fear - 50) / 50, 0, 1))
 	local bat = player:GetAttribute("GM_Battery") or 100
-	torchLabel.Text = string.format("TORCH %s  %d%%  [L]", if player:GetAttribute("GM_Torch") then "ON" else "OFF", bat)
+	-- The torch lives in the device bar now (slot 1, battery cells); no text line here.
+	torchLabel.Visible = false
+	local _ = bat
 	local intensity = if down then 1 else math.clamp((fear - 45) / 55, 0, 1)
 	vignette.GroupTransparency = 1 - intensity * 0.92
 	heartbeat.Volume = math.clamp((fear - 55) / 45, 0, 1) * 0.9 + (if down then 0.3 else 0)
@@ -10991,6 +11541,449 @@ player.CharacterAdded:Connect(onCharacter)
 if player.Character then
 	task.spawn(onCharacter, player.Character)
 end
+
+---------------------------------------------------------------- the house at night
+-- While the crew is at home the house makes noises somewhere else: creaking floors,
+-- a thud upstairs, a door banging. Never twice from the same spot in a row.
+task.spawn(function()
+	local kinds = { { Sounds.Creak, 0.55 }, { Sounds.Creak2, 0.5 }, { Sounds.Thud, 0.6 }, { Sounds.DoorBang, 0.45 }, { Sounds.Creak, 0.4 } }
+	local last: Instance? = nil
+	while true do
+		task.wait(6 + math.random() * 9)
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if current and current.Phase == "Home" and current.Home and not current.Home.Ending and root then
+			local spots = {}
+			for _, p in CollectionService:GetTagged("GM_HomeNoise") do
+				if p:IsDescendantOf(workspace) and p ~= last and (p.Position - root.Position).Magnitude > 10 and (p.Position - root.Position).Magnitude < 70 then
+					table.insert(spots, p)
+				end
+			end
+			if #spots > 0 then
+				local spot = spots[math.random(#spots)]
+				local k = kinds[math.random(#kinds)]
+				last = spot
+				local snd = playAt(spot, k[1], k[2], 6)
+				if snd then
+					snd.PlaybackSpeed = 0.8 + math.random() * 0.25
+					snd.RollOffMaxDistance = 70
+				end
+				subtitle("[Something creaks in another room]", 2.4, true)
+			end
+		end
+	end
+end)
+
+---------------------------------------------------------------- device bar
+-- Our own bar replaces the Roblox backpack: slot 1 the torch, then the scanners picked
+-- at the equipment locker. Each slot shows a battery with three cells (green 3, yellow 2,
+-- red 1, empty grey and the slot dimmed). Keys 1-4 / tap a slot / D-pad left-right on a
+-- controller; the torch slot switches the torch (L and D-pad up still work).
+task.spawn(function()
+	for _ = 1, 20 do
+		if pcall(function()
+			game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+		end) then
+			break
+		end
+		task.wait(0.5)
+	end
+end)
+
+local CELL_COLORS = { Color3.fromRGB(239, 74, 60), Color3.fromRGB(240, 194, 58), Color3.fromRGB(79, 209, 106) }
+local bar = make("Frame", gui, {
+	Name = "DeviceBar",
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -10),
+	Size = UDim2.new(0, 0, 0, 92),
+	AutomaticSize = Enum.AutomaticSize.X,
+	BackgroundTransparency = 1,
+	Visible = false,
+})
+make("UIListLayout", bar, { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Bottom })
+local barScale = make("UIScale", bar, { Scale = 1 })
+
+type Slot = { Root: TextButton, Name: TextLabel, Key: TextLabel, Cells: { Frame }, Id: string? }
+local slots: { Slot } = {}
+local useSlot: (number) -> () -- defined below
+local function makeSlot(k: number): Slot
+	local root = make("TextButton", bar, {
+		Name = "Slot" .. k,
+		LayoutOrder = k,
+		Size = UDim2.new(0, 64, 0, 86),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+	})
+	local box = make("Frame", root, { Name = "Box", Size = UDim2.new(1, 0, 0, 64), BackgroundColor3 = Color3.fromRGB(20, 26, 22), BackgroundTransparency = 0.15 })
+	corner(box, 8)
+	make("UIStroke", box, { Name = "Edge", Color = Color3.fromRGB(58, 74, 62), Thickness = 2 })
+	local name = text(box, "Name", { Position = UDim2.new(0, 4, 0, 18), Size = UDim2.new(1, -8, 0, 26), Font = Enum.Font.GothamBlack, TextColor3 = Color3.fromRGB(215, 225, 215) })
+	maxText(name, 14)
+	local key = text(box, "Key", { Position = UDim2.new(0, 4, 0, 2), Size = UDim2.new(0, 16, 0, 14), Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(150, 160, 150), Text = tostring(k) })
+	maxText(key, 12)
+	-- Battery: three cells in a case with a nub on the right.
+	local case = make("Frame", root, { Name = "Battery", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, -2, 0, 70), Size = UDim2.new(0, 40, 0, 15), BackgroundTransparency = 1 })
+	make("UIStroke", case, { Color = Color3.fromRGB(150, 158, 152), Thickness = 1.5 })
+	corner(case, 3)
+	make("Frame", root, { Name = "Nub", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 20, 0, 74), Size = UDim2.new(0, 3, 0, 7), BackgroundColor3 = Color3.fromRGB(150, 158, 152), BorderSizePixel = 0 })
+	local cellsList = {}
+	for c = 1, 3 do
+		cellsList[c] = make("Frame", case, { Name = "Cell" .. c, Position = UDim2.new(0, 3 + (c - 1) * 12, 0, 3), Size = UDim2.new(0, 10, 1, -6), BackgroundColor3 = Color3.fromRGB(43, 50, 45), BorderSizePixel = 0 })
+		corner(cellsList[c], 1)
+	end
+	local s: Slot = { Root = root, Name = name, Key = key, Cells = cellsList, Id = nil }
+	root.Activated:Connect(function()
+		useSlot(k)
+	end)
+	return s
+end
+
+local function myEquip()
+	local e = current and current.Equip and current.Equip[tostring(player.UserId)]
+	return e and e.Loadout or {}, e and e.Cells or {}
+end
+
+local function toolFor(id: string): Tool?
+	for _, container in { player.Character, player:FindFirstChildOfClass("Backpack") } do
+		if container then
+			for _, t in container:GetChildren() do
+				if t:IsA("Tool") and t:GetAttribute("ScannerId") == id then
+					return t
+				end
+			end
+		end
+	end
+	return nil
+end
+
+useSlot = function(k: number)
+	local s = slots[k]
+	if not s or not s.Id or not current or current.Phase == "Intro" or current.Phase == "Complete" then
+		return
+	end
+	if s.Id == "torch" then
+		RequestEvent:FireServer("Torch")
+		return
+	end
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	local tool = toolFor(s.Id)
+	if not hum or not tool then
+		return
+	end
+	if tool.Parent == player.Character then
+		hum:UnequipTools()
+	else
+		hum:EquipTool(tool)
+	end
+end
+
+-- Controller: D-pad left/right steps through the scanner slots (and back to none).
+local function cycle(dir: number)
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if not hum then
+		return
+	end
+	local ids = {}
+	for k = 2, #slots do
+		if slots[k].Id then
+			table.insert(ids, k)
+		end
+	end
+	if #ids == 0 then
+		return
+	end
+	local held = player.Character:FindFirstChildOfClass("Tool")
+	local at = 0
+	for i, k in ids do
+		if held and held:GetAttribute("ScannerId") == slots[k].Id then
+			at = i
+		end
+	end
+	local nextAt = (at + dir) % (#ids + 1)
+	if nextAt == 0 then
+		hum:UnequipTools()
+	else
+		useSlot(ids[nextAt])
+	end
+end
+
+local KEYS = { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four }
+ContextActionService:BindAction("GM_Slots", function(_, inputState, input)
+	if inputState ~= Enum.UserInputState.Begin then
+		return Enum.ContextActionResult.Pass
+	end
+	if input.KeyCode == Enum.KeyCode.DPadLeft then
+		cycle(-1)
+	elseif input.KeyCode == Enum.KeyCode.DPadRight then
+		cycle(1)
+	else
+		local k = table.find(KEYS, input.KeyCode)
+		if k then
+			useSlot(k)
+		end
+	end
+	return Enum.ContextActionResult.Sink
+end, false, Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.DPadLeft, Enum.KeyCode.DPadRight)
+
+local function paintCells(s: Slot, n: number, blink: boolean)
+	local color = CELL_COLORS[math.clamp(n, 1, 3)]
+	for c = 1, 3 do
+		local on = c <= n and not (blink and n == 1 and (os.clock() % 0.6) < 0.3)
+		s.Cells[c].BackgroundColor3 = if on then color else Color3.fromRGB(43, 50, 45)
+	end
+end
+
+RunService.Heartbeat:Connect(function()
+	local s = current
+	local show = s ~= nil and s.Phase ~= "Intro" and s.Phase ~= "Complete" and s.Phase ~= "Home" and s.Phase ~= "Night" and table.find(s.CrewIds or {}, player.UserId) ~= nil
+	bar.Visible = show
+	if not show then
+		return
+	end
+	local count = s.Slots or 3
+	while #slots < count do
+		table.insert(slots, makeSlot(#slots + 1))
+	end
+	local loadout, cellsLeft = myEquip()
+	local held = player.Character and player.Character:FindFirstChildOfClass("Tool")
+	local heldId = held and held:GetAttribute("ScannerId")
+	for k, slot in slots do
+		slot.Root.Visible = k <= count
+		local id = if k == 1 then "torch" else loadout[k - 1]
+		slot.Id = id
+		local box = slot.Root:FindFirstChild("Box") :: Frame
+		local edge = box:FindFirstChild("Edge") :: UIStroke
+		local n, active = 0, false
+		if id == "torch" then
+			n = math.ceil((player:GetAttribute("GM_Battery") or 0) / 33.34)
+			active = player:GetAttribute("GM_Torch") == true
+			slot.Name.Text = ScannerCatalog.Short.torch
+		elseif id then
+			n = cellsLeft[id] or 0
+			active = heldId == id
+			slot.Name.Text = ScannerCatalog.Short[id] or string.upper(id)
+		else
+			slot.Name.Text = "—"
+		end
+		local item = id and ScannerCatalog.Items[id]
+		slot.Name.TextColor3 = if item then item.Screen elseif id == "torch" then Color3.fromRGB(255, 235, 180) else Color3.fromRGB(90, 100, 92)
+		edge.Color = if active then Color3.fromRGB(255, 230, 140) elseif id then Color3.fromRGB(58, 74, 62) else Color3.fromRGB(40, 46, 42)
+		edge.Thickness = if active then 3 else 2
+		box.BackgroundTransparency = if id and n == 0 then 0.6 else 0.15
+		slot.Name.TextTransparency = if id and n == 0 then 0.55 else 0
+		paintCells(slot, if id then n else 0, id == "torch" and active)
+		local bat = slot.Root:FindFirstChild("Battery") :: Frame
+		bat.Visible = id ~= nil
+		local nub = slot.Root:FindFirstChild("Nub") :: Frame
+		nub.Visible = id ~= nil
+	end
+end)
+
+---------------------------------------------------------------- equipment locker
+local locker = make("Frame", gui, {
+	Name = "Locker",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.new(0, 560, 0, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
+	BackgroundColor3 = Color3.fromRGB(18, 22, 24),
+	BackgroundTransparency = 0.05,
+	Visible = false,
+})
+corner(locker, 12)
+pad(locker, 16)
+local lockerScale = make("UIScale", locker, { Scale = 1 })
+make("UIListLayout", locker, { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center })
+text(locker, "Title", { LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 32), Font = Enum.Font.GothamBlack, Text = "EQUIPMENT LOCKER", TextColor3 = Color3.fromRGB(240, 200, 70) })
+local lockerInfo = text(locker, "Info", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 36), TextColor3 = Color3.fromRGB(200, 205, 200) })
+maxText(lockerInfo, 16)
+local lockerGrid = make("Frame", locker, { Name = "Grid", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 120), BackgroundTransparency = 1 })
+make("UIGridLayout", lockerGrid, { CellSize = UDim2.new(0.25, -6, 0, 120), CellPadding = UDim2.new(0, 8, 0, 8), SortOrder = Enum.SortOrder.LayoutOrder })
+local lockerButtons = make("Frame", locker, { Name = "Buttons", LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 50), BackgroundTransparency = 1 })
+make("UIListLayout", lockerButtons, { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder })
+local lockerSave = button(lockerButtons, "Save", "Take these", Color3.fromRGB(60, 140, 70), 1)
+local lockerClose = button(lockerButtons, "Close", "Close", Color3.fromRGB(90, 90, 100), 2)
+local picked: { string } = {}
+local lockerCards = {}
+local function renderLocker()
+	local s = current
+	if not s then
+		return
+	end
+	local room = (s.Slots or 3) - 1
+	lockerInfo.Text = string.format("Pick up to %d scanner%s for your belt (slot 1 is always the torch). %s", room, if room == 1 then "" else "s", if s.BeltOwned then "" else "The utility belt at the counter adds a slot.")
+	for order, id in ScannerCatalog.Order do
+		local item = ScannerCatalog.Items[id]
+		local c = lockerCards[id]
+		if not c then
+			c = make("TextButton", lockerGrid, { Name = id, LayoutOrder = order, BackgroundColor3 = Color3.fromRGB(32, 36, 38), Text = "", AutoButtonColor = true })
+			corner(c, 8)
+			make("UIStroke", c, { Name = "Edge", Color = Color3.fromRGB(60, 66, 70), Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+			make("Frame", c, { Name = "Swatch", Position = UDim2.new(0, 8, 0, 8), Size = UDim2.new(1, -16, 0, 6), BackgroundColor3 = item.Color, BorderSizePixel = 0 })
+			local n = text(c, "Name", { Position = UDim2.new(0, 6, 0, 20), Size = UDim2.new(1, -12, 0, 36), Font = Enum.Font.GothamBold, Text = item.Name })
+			maxText(n, 15)
+			local r = text(c, "Reads", { Position = UDim2.new(0, 6, 0, 58), Size = UDim2.new(1, -12, 0, 20), TextColor3 = item.Screen, Text = item.Detects })
+			maxText(r, 13)
+			local st = text(c, "State", { Position = UDim2.new(0, 6, 1, -30), Size = UDim2.new(1, -12, 0, 22), Font = Enum.Font.GothamBold })
+			maxText(st, 14)
+			c.Activated:Connect(function()
+				local s2 = current
+				if not s2 or not (s2.Owned and s2.Owned[id]) then
+					return
+				end
+				local at = table.find(picked, id)
+				if at then
+					table.remove(picked, at)
+				elseif #picked < (s2.Slots or 3) - 1 then
+					table.insert(picked, id)
+				end
+				renderLocker()
+			end)
+			lockerCards[id] = c
+		end
+		local own = s.Owned and s.Owned[id]
+		local on = table.find(picked, id) ~= nil
+		local st = c:FindFirstChild("State") :: TextLabel
+		st.Text = if not own then "NOT BOUGHT" elseif on then "ON THE BELT" else "IN THE LOCKER"
+		st.TextColor3 = if not own then Color3.fromRGB(150, 110, 100) elseif on then Color3.fromRGB(120, 230, 140) else Color3.fromRGB(190, 190, 180)
+		local edge = c:FindFirstChild("Edge") :: UIStroke
+		edge.Color = if on then Color3.fromRGB(120, 230, 140) else Color3.fromRGB(60, 66, 70)
+		c.BackgroundTransparency = if own then 0 else 0.5
+	end
+end
+local function closeLocker()
+	locker.Visible = false
+	if GuiService.SelectedObject and GuiService.SelectedObject:IsDescendantOf(locker) then
+		GuiService.SelectedObject = nil
+	end
+end
+local function openLocker()
+	local loadout = myEquip()
+	picked = table.clone(loadout)
+	renderLocker()
+	locker.Visible = true
+	task.defer(fitPanel, locker, lockerScale)
+	if UserInputService.GamepadEnabled then
+		GuiService.SelectedObject = lockerCards[ScannerCatalog.Order[1]]
+	end
+end
+lockerSave.Activated:Connect(function()
+	RequestEvent:FireServer("Loadout", picked)
+	closeLocker()
+end)
+lockerClose.Activated:Connect(closeLocker)
+FxEvent.OnClientEvent:Connect(function(data)
+	if data.Kind == "Locker" then
+		openLocker()
+	end
+end)
+-- Walking away closes it.
+task.spawn(function()
+	while true do
+		task.wait(0.4)
+		if locker.Visible then
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			local world = workspace:FindFirstChild("GarbageManWorld")
+			local lk = world and world:FindFirstChild("Depot") and world.Depot:FindFirstChild("SupplyCounter")
+			lk = lk and lk:FindFirstChild("EquipLocker")
+			if not root or not lk or (root.Position - lk.Position).Magnitude > 16 or (current and current.Phase ~= "Depot" and current.Phase ~= "Intro") then
+				closeLocker()
+			end
+		end
+	end
+end)
+
+---------------------------------------------------------------- captions toggle
+-- CC button (and the C key): sound captions on or off. Hints always show.
+local ccButton = make("TextButton", gui, {
+	Name = "Captions",
+	AnchorPoint = Vector2.new(1, 1),
+	Position = UDim2.new(1, -12, 1, -12),
+	Size = UDim2.new(0, 44, 0, 28),
+	BackgroundColor3 = Color3.fromRGB(20, 22, 26),
+	BackgroundTransparency = 0.2,
+	Font = Enum.Font.GothamBold,
+	TextSize = 14,
+	TextColor3 = Color3.fromRGB(150, 150, 150),
+	Text = "CC",
+})
+corner(ccButton, 6)
+local ccStroke = make("UIStroke", ccButton, { Color = Color3.fromRGB(80, 80, 86), Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+local function setCaptions(on: boolean)
+	soundCaptions = on
+	ccButton.TextColor3 = if on then Color3.fromRGB(255, 230, 140) else Color3.fromRGB(150, 150, 150)
+	ccStroke.Color = if on then Color3.fromRGB(255, 230, 140) else Color3.fromRGB(80, 80, 86)
+end
+setCaptions(false)
+ccButton.Activated:Connect(function()
+	setCaptions(not soundCaptions)
+	subtitle(if soundCaptions then "[Sound captions on]" else "[Sound captions off]", 1.6)
+end)
+ContextActionService:BindAction("GM_Captions", function(_, inputState)
+	if inputState == Enum.UserInputState.Begin then
+		setCaptions(not soundCaptions)
+		subtitle(if soundCaptions then "[Sound captions on]" else "[Sound captions off]", 1.6)
+	end
+	return Enum.ContextActionResult.Pass
+end, false, Enum.KeyCode.C)
+
+---------------------------------------------------------------- layout (normal / compact)
+-- Compact on phones (touch without keyboard) and on short screens.
+local function setMax(label: TextLabel, n: number)
+	local c = label:FindFirstChildOfClass("UITextSizeConstraint")
+	if c then
+		c.MaxTextSize = n
+	end
+end
+-- Tap (click) the objective on a small screen to read all of it.
+local objectiveTap = make("TextButton", objective, { Name = "Tap", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 5 })
+local function applyLayout()
+	local vp = workspace.CurrentCamera.ViewportSize
+	local was = compact
+	compact = vp.Y < 560 or (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)
+	local c = compact
+	local open = c and objectiveOpen
+	objective.Position = if c then UDim2.new(0, 12, 0, 52) else UDim2.new(0, 16, 0, 64)
+	objective.Size = if c then UDim2.new(0.46, 0, 0, if open then 70 else 30) else UDim2.new(0.44, 0, 0, 60)
+	setMax(objText, if c then 13 else 20)
+	objectiveTap.Visible = c
+	stopLabel.Position = if c then UDim2.new(1, -12, 0, 52) else UDim2.new(1, -16, 0, 64)
+	stopLabel.Size = if c then UDim2.new(0, 160, 0, 20) else UDim2.new(0, 230, 0, 30)
+	setMax(stopLabel, if c then 15 else 20)
+	walletLabel.Position = if c then UDim2.new(1, -12, 0, 72) else UDim2.new(1, -16, 0, 96)
+	walletLabel.Size = if c then UDim2.new(0, 160, 0, 18) else UDim2.new(0, 330, 0, 24)
+	setMax(walletLabel, if c then 14 else 18)
+	crewLabel.Position = if c then UDim2.new(1, -12, 0, 90) else UDim2.new(1, -16, 0, 122)
+	crewLabel.Size = if c then UDim2.new(0, 200, 0, 16) else UDim2.new(0, 260, 0, 20)
+	nerves.Position = if c then UDim2.new(0, 12, 0, if open then 128 else 88) else UDim2.new(0, 16, 0, 132)
+	nerves.Size = if c then UDim2.new(0, 160, 0, 20) else UDim2.new(0, 230, 0, 40)
+	tipFrame.Position = if c then UDim2.new(0.5, 0, 0, 118) else UDim2.new(0.5, 0, 0, 136)
+	tipFrame.Size = if c then UDim2.new(0.52, 0, 0, 38) else UDim2.new(0.6, 0, 0, 56)
+	setMax(tipText, if c then 13 else 18)
+	subFrame.Position = if c then UDim2.new(0.5, 0, 1, -96) else UDim2.new(0.5, 0, 1, -140)
+	subFrame.Size = if c then UDim2.new(0.66, 0, 0, 30) else UDim2.new(0.72, 0, 0, 42)
+	setMax(subText, if c then 15 else 22)
+	readout.Position = if c then UDim2.new(0.5, 0, 1, -132) else UDim2.new(0.5, 0, 1, -192)
+	readout.Size = if c then UDim2.new(0, 260, 0, 56) else UDim2.new(0, 340, 0, 74)
+	leavingText.Position = if c then UDim2.new(0.5, 0, 0, 160) else UDim2.new(0.5, 0, 0, 96)
+	leavingText.Size = if c then UDim2.new(0.5, 0, 0, 24) else UDim2.new(0.6, 0, 0, 34)
+	barScale.Scale = if c then 0.75 else 1
+	ccButton.AnchorPoint = Vector2.new(1, 0)
+	ccButton.Position = if c then UDim2.new(1, -12, 0, 110) else UDim2.new(1, -16, 0, 172)
+	if was ~= compact and current then
+		render(current)
+	end
+end
+objectiveTap.Activated:Connect(function()
+	objectiveOpen = not objectiveOpen
+	applyLayout()
+	if current then
+		render(current)
+	end
+end)
+applyLayout()
+workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(applyLayout)
+UserInputService.LastInputTypeChanged:Connect(applyLayout)
 
 RequestEvent:FireServer("Sync")
 ]==])

@@ -7,11 +7,12 @@ local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Layout = require(ReplicatedStorage:WaitForChild("GarbageMan"):WaitForChild("Shared"):WaitForChild("Layout"))
+local Sounds = require(ReplicatedStorage:WaitForChild("GarbageMan"):WaitForChild("Shared"):WaitForChild("Sounds"))
 local P = Layout.P
 
 local WorldBuilder = {}
 local WORLD_NAME = "GarbageManWorld"
-local BUILD_VERSION = 28
+local BUILD_VERSION = 30
 
 local C = {
 	Asphalt = Color3.fromRGB(34, 34, 37),
@@ -503,6 +504,26 @@ local function buildDepot(root, day)
 	local shopLamp = part(sf, "Lamp", Vector3.new(1, 0.3, 3), P(-17.5, 7.85, 8), Color3.fromRGB(255, 230, 180), { Material = Enum.Material.Neon, CanCollide = false })
 	light(shopLamp, "PointLight", { Range = 16, Brightness = 1, Color = Color3.fromRGB(255, 225, 170) })
 	prompt(counter, "ShopPrompt", "Browse scanners", "Supply counter", Enum.KeyCode.E, 0.2, 9)
+
+	-- Equipment locker: tall steel cabinet with a hazard stripe; pick what goes on your belt.
+	local lk = Layout.EquipLocker
+	local steel = Color3.fromRGB(78, 86, 92)
+	local function lp(name, size, x, y, z, color, props)
+		return part(sf, name, size, lk * CFrame.new(x, y, z), color, props)
+	end
+	local cabinet = lp("EquipLocker", Vector3.new(3.6, 6.4, 1.8), 0, 3.2, 0, steel, { Material = Enum.Material.DiamondPlate })
+	for _, dx in { -0.9, 0.9 } do
+		lp("LockerDoor", Vector3.new(1.7, 6, 0.1), dx, 3.2, -0.95, Color3.fromRGB(90, 98, 104), { Material = Enum.Material.Metal, CanCollide = false })
+		for k = 0, 2 do
+			lp("LockerVent", Vector3.new(1.1, 0.08, 0.06), dx, 5.6 - k * 0.22, -1.02, Color3.fromRGB(40, 44, 48), { CanCollide = false })
+		end
+		lp("LockerHandle", Vector3.new(0.12, 0.6, 0.12), dx + (if dx < 0 then 0.65 else -0.65), 3.2, -1.05, Color3.fromRGB(200, 200, 205), { Material = Enum.Material.Metal, CanCollide = false })
+	end
+	lp("LockerStripe", Vector3.new(3.6, 0.35, 0.05), 0, 0.5, -0.93, C.Hazard, { CanCollide = false })
+	plate(sf, "LockerSign", Vector3.new(3.4, 0.7, 0.08), (lk * CFrame.new(0, 6.85, -0.8)).Position, lk.LookVector, C.Dark, "EQUIPMENT", Color3.fromRGB(240, 200, 70), nil, Enum.Font.GothamBlack)
+	local lockerLamp = lp("LockerLamp", Vector3.new(2.4, 0.2, 0.5), 0, 7.6, -1.2, Color3.fromRGB(235, 240, 255), { Material = Enum.Material.Neon, CanCollide = false })
+	light(lockerLamp, "SpotLight", { Face = Enum.NormalId.Bottom, Range = 10, Angle = 70, Brightness = 1.4, Color = Color3.fromRGB(225, 235, 255) })
+	prompt(cabinet, "EquipLockerPrompt", "Pick equipment", "Equipment locker", Enum.KeyCode.E, 0.2, 9)
 
 	-- Atmosphere: yard lamps, puddles, safety signs, a glow strip under the quarantine shelf.
 	for _, pos in { P(-33, 0, -20), P(40, 0, 16) } do
@@ -1522,14 +1543,18 @@ local function refs(root)
 		ShopCounter = root.Depot.SupplyCounter.Counter,
 		ShopPrompt = root.Depot.SupplyCounter.Counter.ShopPrompt,
 		ShopStatus = root.Depot.SupplyCounter.Status:FindFirstChild("Label", true),
+		EquipLocker = root.Depot.SupplyCounter:FindFirstChild("EquipLocker"),
+		EquipLockerPrompt = root.Depot.SupplyCounter:FindFirstChild("EquipLocker") and root.Depot.SupplyCounter.EquipLocker:FindFirstChild("EquipLockerPrompt"),
 		Street = root.Street,
 		Runtime = root:FindFirstChild("Runtime") or folder(root, "Runtime"),
 		Home = root:FindFirstChild("Home"),
 	}
 end
 
--- The crew's house, far outside the playable area: bedroom, hallway, bathroom and a
--- living room with a kitchen corner. After the night shift the crew is sent here; every
+-- The crew's house, far outside the playable area: a study, hallway, bathroom and a
+-- living room with a kitchen downstairs; a stairwell to the upstairs corridor with the
+-- bedroom, a kids' room and a box room; a cellar with boiler, fuse box and dripping
+-- water. Weak, flickering bulbs and noises from other rooms (GM_HomeNoise). After the night shift the crew is sent here; every
 -- anomaly of the day can follow them home and shows itself at one "station", where a
 -- countermeasure (HomeCatalog) can be bought with a prompt. Sign parts (HomeSign) are
 -- shown while a threat is active, Done parts (HomeDone) once it was countered;
@@ -1537,29 +1562,37 @@ end
 local function buildHome(root)
 	local f = folder(root, "Home")
 	local h = Layout.Home
-	local function hp(name, size, x, y, z, color, props)
-		return part(f, name, size, h * CFrame.new(x, y, z), color, props)
+	local function hp(name, size, x, y, z, color, props, rot)
+		return part(f, name, size, h * CFrame.new(x, y, z) * (rot or CFrame.identity), color, props)
 	end
-	local wallC = Color3.fromRGB(150, 140, 120)
-	local hallC = Color3.fromRGB(120, 116, 104)
+	local wallC = Color3.fromRGB(132, 124, 106)
+	local hallC = Color3.fromRGB(108, 104, 94)
+	local upC = Color3.fromRGB(118, 108, 96) -- faded upstairs wallpaper
+	local cellarC = Color3.fromRGB(78, 78, 76)
 	local door = { Y0 = 0, Y1 = 7.5 }
-	-- Wall along Z at x, from z0 to z1; holes as world z ranges.
-	local function zWall(name, x, z0, z1, holes, color)
+	local U = 9.4 -- upstairs floor level
+	local B = -9.4 -- cellar floor level
+	-- Wall along Z at x, from z0 to z1, standing on y0 (height ht); holes in world z.
+	local function zWall(name, x, z0, z1, holes, color, y0, ht)
 		local zc = (z0 + z1) / 2
 		local local_ = {}
 		for _, hole in holes do
 			table.insert(local_, { X0 = zc - hole.Z1, X1 = zc - hole.Z0, Y0 = hole.Y0, Y1 = hole.Y1 })
 		end
-		wallWithHoles(f, name, h * CFrame.new(x, 0, zc) * CFrame.Angles(0, math.rad(90), 0), z1 - z0, 9, 0.4, local_, color or wallC)
+		wallWithHoles(f, name, h * CFrame.new(x, y0 or 0, zc) * CFrame.Angles(0, math.rad(90), 0), z1 - z0, ht or 9, 0.4, local_, color or wallC)
 	end
-	-- Wall along X at z, from x0 to x1; holes as world x ranges.
-	local function xWall(name, z, x0, x1, holes, color)
+	-- Wall along X at z, from x0 to x1, standing on y0; holes in world x.
+	local function xWall(name, z, x0, x1, holes, color, y0, ht)
 		local xc = (x0 + x1) / 2
 		local local_ = {}
 		for _, hole in holes do
 			table.insert(local_, { X0 = hole.X0 - xc, X1 = hole.X1 - xc, Y0 = hole.Y0, Y1 = hole.Y1 })
 		end
-		wallWithHoles(f, name, h * CFrame.new(xc, 0, z), x1 - x0, 9, 0.4, local_, color or wallC)
+		wallWithHoles(f, name, h * CFrame.new(xc, y0 or 0, z), x1 - x0, ht or 9, 0.4, local_, color or wallC)
+	end
+	-- A floor / ceiling slab covering x0..x1, z0..z1 with its top at y.
+	local function slab(name, x0, x1, z0, z1, y, color, props)
+		return hp(name, Vector3.new(x1 - x0, 0.4, z1 - z0), (x0 + x1) / 2, y - 0.2, (z0 + z1) / 2, color, props)
 	end
 	local function sign(p: BasePart, variant: string)
 		p:SetAttribute("HomeSign", variant)
@@ -1573,12 +1606,32 @@ local function buildHome(root)
 		p.Transparency = 1
 		return p
 	end
+	-- Shown until the action was bought (decoys: e.g. the dolls before they are turned).
+	local function undo(p: BasePart, variant: string)
+		p:SetAttribute("HomeUndo", variant)
+		p:SetAttribute("ShowT", p.Transparency)
+		return p
+	end
 	-- `stand` (house coordinates): where to stand to use it (tests only).
 	local function station(p: BasePart, variant: string, object: string, stand: Vector3)
 		p:SetAttribute("HomeStation", variant)
 		p:SetAttribute("Stand", stand)
 		prompt(p, "CurePrompt", "Use", object, Enum.KeyCode.E, 0.6, 8)
 		return p
+	end
+	-- Somewhere the house makes noises from (client: creaks, a thud, a door).
+	local function noise(x, y, z)
+		local p = hp("NoiseSpot", Vector3.new(0.4, 0.4, 0.4), x, y, z, Color3.new(0, 0, 0), { Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false })
+		CollectionService:AddTag(p, "GM_HomeNoise")
+		return p
+	end
+	local function bulb(name, x, y, z, range, brightness, flicker)
+		local b = hp(name, Vector3.new(0.6, 0.6, 0.6), x, y, z, Color3.fromRGB(255, 225, 170), { Material = Enum.Material.Neon, CanCollide = false, Shape = Enum.PartType.Ball })
+		light(b, "PointLight", { Range = range, Brightness = brightness, Color = Color3.fromRGB(255, 205, 150), Shadows = true })
+		if flicker then
+			CollectionService:AddTag(b, "GM_FlickerLamp")
+		end
+		return b
 	end
 	local no = { CanCollide = false }
 	-- A window in an outer wall (the wall itself leaves the hole). `axis` is the wall's
@@ -1588,8 +1641,8 @@ local function buildHome(root)
 	-- (HomeWindowCurtain = id, ShowT) can be drawn by setting its Transparency to ShowT.
 	local function window(id: string, x, y, z, axis: string, w, ht, inward: number, frosted: boolean?)
 		local cf = h * CFrame.new(x, y, z) * (if axis == "X" then CFrame.Angles(0, math.rad(90), 0) else CFrame.identity)
-		local trim = Color3.fromRGB(226, 222, 210)
-		local glass = part(f, "WindowPane", Vector3.new(w, ht, 0.1), cf, if frosted then Color3.fromRGB(200, 210, 215) else Color3.fromRGB(26, 34, 48), {
+		local trim = Color3.fromRGB(206, 200, 186)
+		local glass = part(f, "WindowPane", Vector3.new(w, ht, 0.1), cf, if frosted then Color3.fromRGB(200, 210, 215) else Color3.fromRGB(22, 28, 40), {
 			Material = Enum.Material.Glass,
 			Transparency = if frosted then 0.25 else 0.55,
 			CanCollide = true,
@@ -1616,56 +1669,41 @@ local function buildHome(root)
 		curtain.Transparency = 1
 		return glass
 	end
+	local function frame(name, x, y, z, w, ht, axis, color)
+		-- A picture on a wall: dark frame with a faded canvas (axis = wall normal).
+		local rot = if axis == "X" then CFrame.Angles(0, math.rad(90), 0) else CFrame.identity
+		hp(name, Vector3.new(w + 0.3, ht + 0.3, 0.12), x, y, z, Color3.fromRGB(40, 30, 24), no, rot)
+		hp(name .. "Canvas", Vector3.new(w, ht, 0.14), x, y, z, color, no, rot)
+	end
 
-	---------------------------------------------------------------- bedroom (x -8..8, z -7..7)
-	hp("Floor", Vector3.new(16, 0.4, 14), 0, -0.2, 0, Color3.fromRGB(110, 80, 56), { Material = Enum.Material.WoodPlanks })
-	hp("Ceiling", Vector3.new(16, 0.4, 14), 0, 9.2, 0, Color3.fromRGB(200, 196, 186))
+	---------------------------------------------------------------- ground floor
+	-- Study (x -8..8, z -7..7): the old bedroom; the desk with the PC (WorldBuilder.computer).
+	slab("Floor", -8, 8, -7, 7, 0, Color3.fromRGB(96, 70, 50), { Material = Enum.Material.WoodPlanks })
+	slab("Ceiling", -8, 8, -7, 7, 9.4, Color3.fromRGB(170, 166, 156))
 	xWall("WallBack", 7, -8, 8, { { X0 = -6.5, X1 = -3.5, Y0 = 3.5, Y1 = 6.5 } })
 	hp("WallLeft", Vector3.new(0.4, 9, 14), -8, 4.5, 0, wallC)
 	zWall("WallRight", 8, -7, 7, { { Z0 = -5, Z1 = -1.5, Y0 = door.Y0, Y1 = door.Y1 } })
 	wallWithHoles(f, "WallFront", h * CFrame.new(0, 0, -7), 16, 9, 0.4, { { X0 = -2.5, X1 = 2.5, Y0 = 3, Y1 = 7 } }, wallC)
-	window("bedroom", 0, 5, -7, "Z", 5, 4, 1)
-	window("bedroom_back", -5, 5, 7, "Z", 3, 3, -1)
-	local dawn = hp("Dawn", Vector3.new(5, 4, 0.1), 0, 5, -7.6, Color3.fromRGB(200, 210, 230), { Material = Enum.Material.Neon, Transparency = 0.2 })
-	light(dawn, "SurfaceLight", { Face = Enum.NormalId.Back, Range = 18, Brightness = 1.2, Color = Color3.fromRGB(190, 205, 235), Angle = 90 })
-	-- Bed with pillow and a tangled blanket
-	hp("BedFrame", Vector3.new(4.4, 1.2, 7.4), 3, 0.6, 3, Color3.fromRGB(80, 56, 40), { Material = Enum.Material.Wood })
-	local mattress = hp("Mattress", Vector3.new(4.2, 0.6, 7.2), 3, 1.5, 3, Color3.fromRGB(220, 218, 210))
-	prompt(mattress, "SleepPrompt", "Go to sleep", "Bed", Enum.KeyCode.E, 1.2, 8)
-	hp("Pillow", Vector3.new(3, 0.5, 1.4), 3, 2.05, 6, Color3.fromRGB(235, 235, 230), { Material = Enum.Material.Fabric })
-	hp("Blanket", Vector3.new(4.3, 0.35, 4.6), 3, 1.95, 1.4, Color3.fromRGB(60, 80, 110), { Material = Enum.Material.Fabric })
-	-- Nightstand: lamp and an alarm clock
-	hp("Nightstand", Vector3.new(1.8, 2, 1.8), 6.4, 1, 5.6, Color3.fromRGB(90, 64, 44), { Material = Enum.Material.Wood })
-	local lamp = hp("LampShade", Vector3.new(0.9, 0.8, 0.9), 6.4, 2.9, 5.9, Color3.fromRGB(255, 220, 170), { Material = Enum.Material.Neon })
-	light(lamp, "PointLight", { Range = 12, Brightness = 0.7, Color = Color3.fromRGB(255, 205, 150) })
-	local clock = hp("AlarmClock", Vector3.new(0.9, 0.5, 0.4), 6, 2.25, 5.2, Color3.fromRGB(30, 30, 32))
-	label(clock, Enum.NormalId.Back, "03:13", Color3.fromRGB(255, 50, 40), Enum.Font.Code) -- faces the bed
-	-- The uniform on a hook, a poster, a rug
-	hp("Uniform", Vector3.new(1.8, 2.4, 0.3), -7.6, 5, 2, Color3.fromRGB(236, 234, 226), { Material = Enum.Material.Fabric })
-	hp("UniformStripe", Vector3.new(1.82, 0.2, 0.32), -7.6, 4.6, 2, Color3.fromRGB(186, 30, 30), { Material = Enum.Material.Neon })
-	hp("Poster", Vector3.new(0.1, 3, 2.2), 7.75, 5.5, 3.5, Color3.fromRGB(60, 90, 120))
-	hp("Rug", Vector3.new(5, 0.1, 3.4), -1.5, 0.05, 1, Color3.fromRGB(120, 50, 44), { Material = Enum.Material.Fabric })
-	-- FLESH MASS: something breathes under the bed; exorcism with candles around the rug.
-	local under = sign(hp("UnderBedGlow", Vector3.new(3.8, 0.1, 6.6), 3, 0.08, 3, Color3.fromRGB(150, 20, 20), { Material = Enum.Material.Neon, Transparency = 0.55, CanCollide = false }), "heavy")
-	light(under, "PointLight", { Range = 9, Brightness = 0.8, Color = Color3.fromRGB(255, 40, 30), Enabled = false })
-	station(hp("RitualBook", Vector3.new(0.8, 0.15, 1.1), -1.5, 0.12, 1, Color3.fromRGB(60, 20, 20), no), "heavy", "Ritual book", Vector3.new(-4.5, 3, 1))
-	for k = 0, 4 do
-		local a = math.rad(k * 72)
-		local cx, cz = -1.5 + math.cos(a) * 1.8, 1 + math.sin(a) * 1.4
-		hp("Candle", Vector3.new(0.3, 0.7, 0.3), cx, 0.35, cz, Color3.fromRGB(235, 225, 200), no)
-		local flame = done(hp("CandleFlame", Vector3.new(0.15, 0.25, 0.15), cx, 0.83, cz, Color3.fromRGB(255, 170, 60), { Material = Enum.Material.Neon, CanCollide = false }), "heavy")
-		light(flame, "PointLight", { Range = 6, Brightness = 0.8, Color = Color3.fromRGB(255, 170, 90), Enabled = false })
+	window("study", 0, 5, -7, "Z", 5, 4, 1)
+	window("study_back", -5, 5, 7, "Z", 3, 3, -1)
+	hp("Rug", Vector3.new(5, 0.1, 3.4), -1.5, 0.05, 1, Color3.fromRGB(100, 42, 38), { Material = Enum.Material.Fabric })
+	hp("Bookshelf", Vector3.new(1.2, 7, 4.4), -7.2, 3.5, -3.5, Color3.fromRGB(70, 50, 36), { Material = Enum.Material.Wood })
+	for k = 0, 3 do
+		hp("Books", Vector3.new(0.9, 1.2, 3.8), -7, 1.4 + k * 1.6, -3.5, Color3.fromRGB(70 + k * 20, 40 + k * 8, 36), no)
 	end
-	-- MIMIC: the white-noise machine on the dresser.
-	hp("Dresser", Vector3.new(1.6, 3, 3), -7, 1.5, -3, Color3.fromRGB(90, 64, 44), { Material = Enum.Material.Wood })
-	station(hp("NoiseMachine", Vector3.new(0.9, 0.5, 0.9), -7, 3.25, -3.5, Color3.fromRGB(40, 40, 44)), "beeper", "White-noise machine", Vector3.new(-4.5, 3, -3.5))
-	local noiseOn = done(hp("NoiseMachineLight", Vector3.new(0.5, 0.06, 0.5), -7, 3.52, -3.5, Color3.fromRGB(90, 170, 255), { Material = Enum.Material.Neon, CanCollide = false }), "beeper")
-	light(noiseOn, "PointLight", { Range = 5, Brightness = 0.6, Color = Color3.fromRGB(90, 170, 255), Enabled = false })
+	hp("Armchair", Vector3.new(2.6, 1.6, 2.6), 4.5, 0.8, -4.2, Color3.fromRGB(70, 46, 44), { Material = Enum.Material.Fabric })
+	hp("ArmchairBack", Vector3.new(2.6, 2.6, 0.6), 4.5, 2.1, -5.4, Color3.fromRGB(70, 46, 44), { Material = Enum.Material.Fabric })
+	hp("Uniform", Vector3.new(1.8, 2.4, 0.3), -7.6, 5, 2, Color3.fromRGB(236, 234, 226), { Material = Enum.Material.Fabric })
+	hp("UniformStripe", Vector3.new(1.82, 0.2, 0.32), -7.6, 4.6, 2, Color3.fromRGB(240, 186, 24), { Material = Enum.Material.Neon })
+	frame("Portrait", 7.75, 5.5, 3.5, 2.2, 3, "X", Color3.fromRGB(70, 66, 58))
+	local studyLamp = hp("DeskLamp", Vector3.new(0.6, 0.5, 0.6), -6.5, 3.1, 2.6, Color3.fromRGB(255, 220, 170), { Material = Enum.Material.Neon, CanCollide = false })
+	light(studyLamp, "PointLight", { Range = 9, Brightness = 0.5, Color = Color3.fromRGB(255, 205, 150) })
 
-	---------------------------------------------------------------- hallway (x 8..14, z -7..21)
-	hp("HallFloor", Vector3.new(6, 0.4, 28), 11, -0.2, 7, Color3.fromRGB(96, 72, 52), { Material = Enum.Material.WoodPlanks })
-	hp("HallRunner", Vector3.new(2.6, 0.1, 22), 11, 0.05, 8, Color3.fromRGB(70, 46, 40), { Material = Enum.Material.Fabric })
-	hp("HouseCeiling", Vector3.new(22, 0.4, 28), 19, 9.2, 7, Color3.fromRGB(190, 186, 176))
+	-- Hallway (x 8..14, z -7..21): front door at the north end, thermostat, coat rack.
+	slab("HallFloor", 8, 14, -7, 21, 0, Color3.fromRGB(86, 64, 46), { Material = Enum.Material.WoodPlanks })
+	hp("HallRunner", Vector3.new(2.6, 0.1, 22), 11, 0.05, 8, Color3.fromRGB(64, 40, 36), { Material = Enum.Material.Fabric })
+	-- Ceiling only over the single-storey part; upstairs covers z 3..21.
+	slab("HouseCeiling", 8, 30, -7, 3, 9.4, Color3.fromRGB(165, 160, 150))
 	zWall("HallWallL", 8, 7, 21, {}, hallC)
 	zWall("HallWallR", 14, -7, 21, {
 		{ Z0 = -4, Z1 = -0.5, Y0 = door.Y0, Y1 = door.Y1 },
@@ -1674,11 +1712,9 @@ local function buildHome(root)
 	xWall("HallEnd", -7, 8, 14, { { X0 = 9.5, X1 = 12.5, Y0 = 4, Y1 = 7 } }, hallC)
 	window("hall", 11, 5.5, -7, "Z", 3, 3, 1)
 	xWall("HallFront", 21, 8, 14, {}, hallC)
-	local bulb = hp("HallBulb", Vector3.new(0.6, 0.6, 0.6), 11, 8.6, 6, Color3.fromRGB(255, 230, 180), { Material = Enum.Material.Neon, CanCollide = false, Shape = Enum.PartType.Ball })
-	light(bulb, "PointLight", { Range = 16, Brightness = 0.55, Color = Color3.fromRGB(255, 215, 160) })
-	CollectionService:AddTag(bulb, "GM_FlickerLamp")
+	CollectionService:AddTag(bulb("HallBulb", 11, 8.6, 6, 14, 0.5, false), "GM_FlickerLamp")
 	-- GHOST: a shadow at the front door; a salt line keeps it out.
-	station(hp("FrontDoor", Vector3.new(4, 7.5, 0.3), 11, 3.75, 20.65, Color3.fromRGB(86, 56, 36), { Material = Enum.Material.Wood }), "shadow", "Front door", Vector3.new(11, 3, 16))
+	station(hp("FrontDoor", Vector3.new(4, 7.5, 0.3), 11, 3.75, 20.65, Color3.fromRGB(76, 50, 32), { Material = Enum.Material.Wood }), "shadow", "Front door", Vector3.new(11, 3, 16))
 	hp("DoorKnob", Vector3.new(0.3, 0.3, 0.3), 12.4, 3.6, 20.45, Color3.fromRGB(200, 170, 90), { Material = Enum.Material.Metal, CanCollide = false })
 	sign(hp("ShadowBody", Vector3.new(1.6, 4.6, 0.5), 11, 2.5, 17.6, Color3.fromRGB(4, 4, 6), { CanCollide = false, Transparency = 0.12, CastShadow = false }), "shadow")
 	sign(hp("ShadowHead", Vector3.new(1.3, 1.3, 1.3), 11, 5.5, 17.6, Color3.fromRGB(4, 4, 6), { CanCollide = false, Transparency = 0.12, CastShadow = false, Shape = Enum.PartType.Ball }), "shadow")
@@ -1686,58 +1722,261 @@ local function buildHome(root)
 	-- FROST WRAITH: the thermostat; the frost shows on the living room window.
 	station(hp("Thermostat", Vector3.new(0.25, 1, 0.7), 8.33, 4.5, 12, Color3.fromRGB(225, 220, 205)), "cold", "Thermostat", Vector3.new(11, 3, 12))
 	done(hp("ThermostatOn", Vector3.new(0.05, 0.35, 0.45), 8.48, 4.6, 12, Color3.fromRGB(255, 140, 40), { Material = Enum.Material.Neon, CanCollide = false }), "cold")
-	-- DOPPELGANGER: the hallway mirror (a sheet covers it).
-	station(hp("Mirror", Vector3.new(0.1, 3.6, 2.2), 13.75, 5, 5, Color3.fromRGB(190, 200, 205), { Material = Enum.Material.Glass, Reflectance = 0.5 }), "duplicate", "Hallway mirror", Vector3.new(10.5, 3, 5))
-	hp("MirrorFrame", Vector3.new(0.12, 3.9, 2.5), 13.8, 5, 5, Color3.fromRGB(60, 44, 30), { CanCollide = false })
-	sign(hp("MirrorFigure", Vector3.new(0.04, 2.8, 1.1), 13.68, 4.9, 5, Color3.fromRGB(10, 10, 12), { CanCollide = false, Transparency = 0.3 }), "duplicate")
-	done(hp("MirrorSheet", Vector3.new(0.2, 4.3, 2.8), 13.6, 5, 5, Color3.fromRGB(235, 232, 224), { CanCollide = false, Material = Enum.Material.Fabric }), "duplicate")
+	hp("CoatRack", Vector3.new(0.3, 6, 0.3), 13.4, 3, 18.5, Color3.fromRGB(60, 44, 32), no)
+	hp("Coat", Vector3.new(1.1, 2.8, 0.8), 13.3, 4.2, 18.5, Color3.fromRGB(40, 44, 50), { Material = Enum.Material.Fabric, CanCollide = false })
+	frame("HallPicture", 8.25, 5.5, 2, 1.6, 2, "X", Color3.fromRGB(60, 70, 64))
+	noise(11, 8, 0)
 
-	---------------------------------------------------------------- bathroom (x 14..24, z -7..3)
-	hp("BathFloor", Vector3.new(10, 0.4, 10), 19, -0.2, -2, Color3.fromRGB(200, 205, 200), { Material = Enum.Material.Slate })
+	-- Bathroom (x 14..24, z -7..3)
+	slab("BathFloor", 14, 24, -7, 3, 0, Color3.fromRGB(190, 195, 190), { Material = Enum.Material.Slate })
 	xWall("BathFront", -7, 14, 24, { { X0 = 17, X1 = 21, Y0 = 5.5, Y1 = 7.5 } })
 	window("bath", 19, 6.5, -7, "Z", 4, 2, 1, true)
 	zWall("BathWallR", 24, -7, 3, {})
 	xWall("LivingSplit", 3, 14, 30, {})
-	hp("Bathtub", Vector3.new(6, 1.8, 3), 19, 0.9, -5.3, Color3.fromRGB(235, 235, 230))
-	local water = hp("BathWater", Vector3.new(5.4, 0.1, 2.4), 19, 1.65, -5.3, Color3.fromRGB(150, 180, 200), { CanCollide = false })
+	hp("Bathtub", Vector3.new(6, 1.8, 3), 19, 0.9, -5.3, Color3.fromRGB(225, 225, 220))
+	local water = hp("BathWater", Vector3.new(5.4, 0.1, 2.4), 19, 1.65, -5.3, Color3.fromRGB(110, 130, 120), { CanCollide = false })
 	water:SetAttribute("NormalColor", water.Color)
 	local toxic = sign(hp("ToxicGlow", Vector3.new(5.3, 0.12, 2.3), 19, 1.7, -5.3, Color3.fromRGB(90, 255, 80), { Material = Enum.Material.Neon, CanCollide = false }), "radioactive")
 	light(toxic, "PointLight", { Range = 16, Brightness = 1.4, Color = Color3.fromRGB(110, 255, 90), Enabled = false })
-	hp("Toilet", Vector3.new(1.4, 1.6, 2), 22.8, 0.8, 1.6, Color3.fromRGB(235, 235, 230))
-	hp("Sink", Vector3.new(1.4, 0.4, 1.8), 23, 3, -1, Color3.fromRGB(235, 235, 230))
+	hp("Toilet", Vector3.new(1.4, 1.6, 2), 22.8, 0.8, 1.6, Color3.fromRGB(225, 225, 220))
+	hp("Sink", Vector3.new(1.4, 0.4, 1.8), 23, 3, -1, Color3.fromRGB(225, 225, 220))
 	-- TOXIC WASTE: iodine pills in the medicine cabinet.
-	station(hp("MedicineCabinet", Vector3.new(0.5, 2, 1.6), 23.6, 5.4, -1, Color3.fromRGB(240, 240, 236)), "radioactive", "Medicine cabinet", Vector3.new(20.5, 3, -1))
+	station(hp("MedicineCabinet", Vector3.new(0.5, 2, 1.6), 23.6, 5.4, -1, Color3.fromRGB(230, 230, 226)), "radioactive", "Medicine cabinet", Vector3.new(20.5, 3, -1))
 	hp("CabinetCross", Vector3.new(0.05, 0.6, 0.2), 23.33, 5.6, -1, Color3.fromRGB(200, 40, 40), no)
 	hp("CabinetCross2", Vector3.new(0.05, 0.2, 0.6), 23.33, 5.6, -1, Color3.fromRGB(200, 40, 40), no)
+	bulb("BathBulb", 19, 8.6, -2, 11, 0.35, true)
 
-	---------------------------------------------------------------- living room + kitchen (x 14..30, z 3..21)
-	hp("LivingFloor", Vector3.new(16, 0.4, 18), 22, -0.2, 12, Color3.fromRGB(104, 78, 56), { Material = Enum.Material.WoodPlanks })
-	zWall("LivingWallR", 30, 3, 21, { { Z0 = 8, Z1 = 13, Y0 = 3, Y1 = 7 } })
-	xWall("LivingBack", 21, 14, 30, { { X0 = 21, X1 = 27, Y0 = 4, Y1 = 7 } })
+	-- Living room + kitchen (x 14..30, z 3..21); the door in the east wall leads to the stairs.
+	slab("LivingFloor", 14, 30, 3, 21, 0, Color3.fromRGB(94, 70, 50), { Material = Enum.Material.WoodPlanks })
+	zWall("LivingWallR", 30, 3, 21, { { Z0 = 3.6, Z1 = 6.6, Y0 = door.Y0, Y1 = door.Y1 } })
+	xWall("LivingBack", 21, 14, 30, { { X0 = 15.5, X1 = 19.5, Y0 = 3, Y1 = 7 }, { X0 = 21, X1 = 27, Y0 = 4, Y1 = 7 } })
 	window("kitchen", 24, 5.5, 21, "Z", 6, 3, -1)
-	window("living", 30, 5, 10.5, "X", 5, 4, -1)
-	local frost = sign(hp("FrostWindow", Vector3.new(0.15, 3.8, 5), 29.6, 5.1, 10.5, Color3.fromRGB(210, 235, 255), { Material = Enum.Material.Ice, Transparency = 0.15, CanCollide = false }), "cold")
+	window("living", 17.5, 5, 21, "Z", 4, 4, -1)
+	local frost = sign(hp("FrostWindow", Vector3.new(4, 3.8, 0.15), 17.5, 5.1, 20.6, Color3.fromRGB(210, 235, 255), { Material = Enum.Material.Ice, Transparency = 0.15, CanCollide = false }), "cold")
 	light(frost, "PointLight", { Range = 14, Brightness = 0.9, Color = Color3.fromRGB(150, 200, 255), Enabled = false })
-	hp("Sofa", Vector3.new(2.6, 2, 6), 22.5, 1, 15, Color3.fromRGB(70, 60, 80), { Material = Enum.Material.Fabric })
-	hp("SofaBack", Vector3.new(0.8, 3.2, 6), 21.4, 1.6, 15, Color3.fromRGB(70, 60, 80), { Material = Enum.Material.Fabric })
-	hp("TVStand", Vector3.new(1.6, 2, 4.4), 29, 1, 15, Color3.fromRGB(50, 40, 32), { Material = Enum.Material.Wood })
-	hp("TVBody", Vector3.new(0.6, 2.7, 4.1), 29.2, 3.35, 15, Color3.fromRGB(25, 25, 28))
+	hp("Sofa", Vector3.new(2.6, 2, 6), 22.5, 1, 13, Color3.fromRGB(62, 52, 70), { Material = Enum.Material.Fabric })
+	hp("SofaBack", Vector3.new(0.8, 3.2, 6), 21.4, 1.6, 13, Color3.fromRGB(62, 52, 70), { Material = Enum.Material.Fabric })
+	hp("TVStand", Vector3.new(1.6, 2, 4.4), 29, 1, 13, Color3.fromRGB(46, 36, 28), { Material = Enum.Material.Wood })
+	hp("TVBody", Vector3.new(0.6, 2.7, 4.1), 29.2, 3.35, 13, Color3.fromRGB(25, 25, 28))
 	-- STATIC HEAD: the TV turns itself on; tin foil shuts it up.
-	local screen = station(hp("TV", Vector3.new(0.1, 2.3, 3.7), 28.86, 3.35, 15, Color3.fromRGB(10, 10, 12)), "radio", "Television", Vector3.new(25.5, 3, 15))
+	local screen = station(hp("TV", Vector3.new(0.1, 2.3, 3.7), 28.86, 3.35, 13, Color3.fromRGB(10, 10, 12)), "radio", "Television", Vector3.new(25.5, 3, 13))
 	light(screen, "PointLight", { Name = "Light", Range = 16, Brightness = 1.5, Color = Color3.fromRGB(200, 210, 230), Enabled = false })
 	screen:SetAttribute("Mode", "static")
-	done(hp("TVFoil", Vector3.new(0.9, 2.9, 4.4), 29.1, 3.35, 15, Color3.fromRGB(200, 200, 205), { Material = Enum.Material.Foil, CanCollide = false }), "radio")
-	local floorLamp = hp("FloorLampShade", Vector3.new(1.4, 1.2, 1.4), 16, 6, 19.5, Color3.fromRGB(240, 220, 180), { Material = Enum.Material.Neon, CanCollide = false })
+	done(hp("TVFoil", Vector3.new(0.9, 2.9, 4.4), 29.1, 3.35, 13, Color3.fromRGB(200, 200, 205), { Material = Enum.Material.Foil, CanCollide = false }), "radio")
+	local floorLamp = hp("FloorLampShade", Vector3.new(1.4, 1.2, 1.4), 16, 6, 19.5, Color3.fromRGB(240, 210, 170), { Material = Enum.Material.Neon, CanCollide = false })
 	hp("FloorLampPole", Vector3.new(0.2, 5.4, 0.2), 16, 2.7, 19.5, Color3.fromRGB(40, 40, 40), no)
-	light(floorLamp, "PointLight", { Range = 14, Brightness = 0.45, Color = Color3.fromRGB(255, 205, 150) })
-	-- Kitchen corner: counter, fridge, table
-	hp("Counter", Vector3.new(8, 3, 1.8), 24, 1.5, 20, Color3.fromRGB(180, 175, 160))
-	hp("Fridge", Vector3.new(2.4, 7, 2.4), 28.5, 3.5, 19.5, Color3.fromRGB(220, 222, 220))
-	hp("KitchenTable", Vector3.new(3, 0.3, 3), 19, 2.8, 8, Color3.fromRGB(120, 90, 60), { Material = Enum.Material.Wood })
-	hp("KitchenTableLeg", Vector3.new(0.4, 2.7, 0.4), 19, 1.35, 8, Color3.fromRGB(90, 70, 50), no)
+	light(floorLamp, "PointLight", { Range = 12, Brightness = 0.35, Color = Color3.fromRGB(255, 200, 140) })
+	hp("Counter", Vector3.new(8, 3, 1.8), 24, 1.5, 20, Color3.fromRGB(160, 155, 140))
+	hp("Fridge", Vector3.new(2.4, 7, 2.4), 28.5, 3.5, 19.5, Color3.fromRGB(205, 208, 205))
+	hp("KitchenTable", Vector3.new(3, 0.3, 3), 19, 2.8, 7, Color3.fromRGB(110, 82, 56), { Material = Enum.Material.Wood })
+	hp("KitchenTableLeg", Vector3.new(0.4, 2.7, 0.4), 19, 1.35, 7, Color3.fromRGB(86, 66, 46), no)
+	frame("LivingPicture", 14.25, 5.5, 13, 3, 2, "X", Color3.fromRGB(80, 60, 50))
 	-- SCUTTLER: something in the walls behind the vent; a trap in front of it.
-	station(hp("Trap", Vector3.new(0.1, 0.9, 1.8), 14.25, 0.8, 18, Color3.fromRGB(120, 120, 124), { Material = Enum.Material.DiamondPlate }), "runner", "Wall vent", Vector3.new(17, 3, 16.5))
-	done(hp("MouseTrap", Vector3.new(0.7, 0.15, 1.1), 15.1, 0.08, 18, Color3.fromRGB(170, 130, 80), { Material = Enum.Material.Wood, CanCollide = false }), "runner")
+	station(hp("Trap", Vector3.new(0.1, 0.9, 1.8), 14.25, 0.8, 17, Color3.fromRGB(120, 120, 124), { Material = Enum.Material.DiamondPlate }), "runner", "Wall vent", Vector3.new(17, 3, 16.5))
+	done(hp("MouseTrap", Vector3.new(0.7, 0.15, 1.1), 15.1, 0.08, 17, Color3.fromRGB(170, 130, 80), { Material = Enum.Material.Wood, CanCollide = false }), "runner")
+	noise(22, 8, 12)
+
+	---------------------------------------------------------------- stairwell (x 30..38, z 3..21)
+	-- Landing by the living-room door; stairs up on the west side, down on the east side.
+	slab("StairLanding", 30, 38, 3, 6.6, 0, Color3.fromRGB(80, 60, 44), { Material = Enum.Material.WoodPlanks })
+	slab("UnderStairFloor", 30, 34, 6.6, 21, 0, Color3.fromRGB(72, 56, 42), { Material = Enum.Material.WoodPlanks })
+	xWall("StairSouth", 3, 30, 38, {}, hallC)
+	zWall("StairEast", 38, 3, 21, { { Z0 = 4, Z1 = 6, Y0 = 4, Y1 = 7 } }, hallC)
+	window("stairs", 38, 5.5, 5, "X", 2, 3, -1)
+	xWall("StairNorth", 21, 30, 38, {}, hallC)
+	zWall("StairSplit", 34, 6.6, 21, {}, hallC)
+	local steps = 14
+	local run = (18.6 - 6.6) / steps
+	for k = 1, steps do
+		local top = U * k / steps
+		hp("StepUp", Vector3.new(3.4, top, run), 32.1, top / 2, 6.6 + (k - 0.5) * run, Color3.fromRGB(84, 62, 44), { Material = Enum.Material.WoodPlanks })
+		local down = -U * k / steps -- cellar floor B = -U
+		if down - B > 0.05 then
+			hp("StepDown", Vector3.new(3.4, down - B, run), 35.9, (B + down) / 2, 6.6 + (k - 0.5) * run, Color3.fromRGB(70, 66, 60), { Material = Enum.Material.Concrete })
+		end
+	end
+	hp("StairRail", Vector3.new(0.2, 0.2, 12.6), 30.6, U * 0.5 + 3, 12.6, Color3.fromRGB(70, 50, 36), no, CFrame.Angles(math.atan2(U, 12), 0, 0))
+	CollectionService:AddTag(bulb("StairBulb", 34, 8.5, 4.8, 12, 0.35, true), "GM_FlickerLamp")
+	noise(32, 14, 12)
+
+	---------------------------------------------------------------- upstairs (floor y 9.4, x 8..38, z 3..21)
+	local upFloor = Color3.fromRGB(88, 66, 48)
+	slab("UpFloor", 8, 30.4, 3, 21, U, upFloor, { Material = Enum.Material.WoodPlanks })
+	slab("UpFloorEast", 33.8, 38, 3, 21, U, upFloor, { Material = Enum.Material.WoodPlanks })
+	slab("UpFloorLanding", 30.4, 33.8, 3, 6.6, U, upFloor, { Material = Enum.Material.WoodPlanks })
+	slab("UpFloorStairTop", 30.4, 33.8, 18.6, 21, U, upFloor, { Material = Enum.Material.WoodPlanks })
+	slab("Roof", 8, 38, 3, 21, U + 9.4, Color3.fromRGB(150, 146, 136))
+	-- Outer walls
+	xWall("UpSouth", 3, 8, 38, { { X0 = 13.5, X1 = 17.5, Y0 = 3.5, Y1 = 6.5 }, { X0 = 24.5, X1 = 27.5, Y0 = 3.5, Y1 = 6.5 } }, upC, U)
+	window("bedroom", 15.5, U + 5, 3, "Z", 4, 3, 1)
+	window("kids", 26, U + 5, 3, "Z", 3, 3, 1)
+	xWall("UpNorth", 21, 8, 38, { { X0 = 11, X1 = 13, Y0 = 4, Y1 = 6.5 }, { X0 = 25, X1 = 27, Y0 = 4, Y1 = 6.5 } }, upC, U)
+	window("landing_west", 12, U + 5.25, 21, "Z", 2, 2.5, -1)
+	window("landing_east", 26, U + 5.25, 21, "Z", 2, 2.5, -1)
+	zWall("UpWest", 8, 3, 21, {}, upC, U)
+	zWall("UpEast", 38, 3, 21, {}, upC, U)
+	-- Corridor wall (z 17) with doors to bedroom, kids' room and box room; the stairwell
+	-- between x 30.4 and 33.8 stays open to the corridor.
+	xWall("CorridorWallW", 17, 8, 30.4, { { X0 = 12, X1 = 15, Y0 = 0, Y1 = 7.5 }, { X0 = 25, X1 = 28, Y0 = 0, Y1 = 7.5 } }, upC, U)
+	xWall("CorridorWallE", 17, 33.8, 38, { { X0 = 34.6, X1 = 37.2, Y0 = 0, Y1 = 7.5 } }, upC, U)
+	zWall("KidsWallW", 22, 3, 17, {}, upC, U)
+	zWall("ShaftWallW", 30.4, 3, 17, {}, upC, U)
+	zWall("ShaftWallE", 33.8, 3, 17, {}, upC, U)
+	hp("ShaftRail", Vector3.new(3.4, 0.2, 0.2), 32.1, U + 3.4, 17, Color3.fromRGB(70, 50, 36), no)
+	-- Corridor: runner, pictures, two weak bulbs, the attic hatch, the mirror at the east end.
+	hp("UpRunner", Vector3.new(21, 0.1, 2.4), 19, U + 0.05, 19, Color3.fromRGB(70, 36, 36), { Material = Enum.Material.Fabric })
+	bulb("CorridorBulbW", 15, U + 8.4, 19, 12, 0.3, true)
+	bulb("CorridorBulbE", 35.5, U + 8.4, 19, 10, 0.25, true)
+	frame("CorridorPortrait", 20, U + 5, 20.75, 1.6, 2.2, "Z", Color3.fromRGB(64, 58, 50))
+	frame("CorridorPortrait2", 23.5, U + 5, 20.75, 1.6, 2.2, "Z", Color3.fromRGB(58, 52, 60))
+	-- DOPPELGANGER: the corridor mirror (a sheet covers it).
+	station(hp("Mirror", Vector3.new(0.1, 3.6, 2.2), 37.75, U + 5, 19, Color3.fromRGB(180, 190, 195), { Material = Enum.Material.Glass, Reflectance = 0.5 }), "duplicate", "Corridor mirror", Vector3.new(34.5, U + 3, 19))
+	hp("MirrorFrame", Vector3.new(0.12, 3.9, 2.5), 37.8, U + 5, 19, Color3.fromRGB(56, 40, 28), no)
+	sign(hp("MirrorFigure", Vector3.new(0.04, 2.8, 1.1), 37.68, U + 4.9, 19, Color3.fromRGB(10, 10, 12), { CanCollide = false, Transparency = 0.3 }), "duplicate")
+	done(hp("MirrorSheet", Vector3.new(0.2, 4.3, 2.8), 37.6, U + 5, 19, Color3.fromRGB(225, 222, 214), { CanCollide = false, Material = Enum.Material.Fabric }), "duplicate")
+	-- Decoy: the attic hatch with its pull cord; nailing it shut does nothing against anything.
+	station(hp("AtticHatch", Vector3.new(3, 0.15, 2.4), 19.5, U + 9.1, 19, Color3.fromRGB(110, 96, 78), { Material = Enum.Material.WoodPlanks }), "hatch", "Attic hatch", Vector3.new(19.5, U + 3, 19))
+	hp("HatchCord", Vector3.new(0.06, 2.4, 0.06), 20.6, U + 7.9, 19, Color3.fromRGB(200, 196, 180), no)
+	for _, dz in { -0.6, 0.6 } do
+		done(hp("HatchBoard", Vector3.new(3.6, 0.1, 0.4), 19.5, U + 8.95, 19 + dz, Color3.fromRGB(150, 120, 80), { CanCollide = false, Material = Enum.Material.Wood }), "hatch")
+	end
+	noise(19.5, U + 9.6, 19) -- in the attic
+	noise(28, U + 2, 19)
+
+	-- Bedroom (x 8..22, z 3..17): where the night ends. Dawn shows through its window.
+	local dawn = hp("Dawn", Vector3.new(4, 3, 0.1), 15.5, U + 5, 2.4, Color3.fromRGB(200, 210, 230), { Material = Enum.Material.Neon, Transparency = 0.2 })
+	light(dawn, "SurfaceLight", { Face = Enum.NormalId.Back, Range = 18, Brightness = 1.2, Color = Color3.fromRGB(190, 205, 235), Angle = 90 })
+	hp("BedFrame", Vector3.new(4.4, 1.2, 7.4), 17.5, U + 0.6, 7.6, Color3.fromRGB(72, 50, 36), { Material = Enum.Material.Wood })
+	hp("Headboard", Vector3.new(4.6, 3.4, 0.4), 17.5, U + 1.7, 3.7, Color3.fromRGB(64, 44, 32), { Material = Enum.Material.Wood })
+	local mattress = hp("Mattress", Vector3.new(4.2, 0.6, 7.2), 17.5, U + 1.5, 7.6, Color3.fromRGB(205, 202, 194))
+	prompt(mattress, "SleepPrompt", "Go to sleep", "Bed", Enum.KeyCode.E, 1.2, 8)
+	hp("Pillow", Vector3.new(3, 0.5, 1.4), 17.5, U + 2.05, 4.6, Color3.fromRGB(225, 225, 220), { Material = Enum.Material.Fabric })
+	hp("Blanket", Vector3.new(4.3, 0.35, 4.6), 17.5, U + 1.95, 9.2, Color3.fromRGB(56, 72, 100), { Material = Enum.Material.Fabric })
+	hp("Nightstand", Vector3.new(1.8, 2, 1.8), 20.8, U + 1, 4.4, Color3.fromRGB(82, 58, 40), { Material = Enum.Material.Wood })
+	local lamp = hp("LampShade", Vector3.new(0.9, 0.8, 0.9), 20.8, U + 2.9, 4.6, Color3.fromRGB(255, 215, 165), { Material = Enum.Material.Neon })
+	light(lamp, "PointLight", { Range = 10, Brightness = 0.5, Color = Color3.fromRGB(255, 200, 145) })
+	local clock = hp("AlarmClock", Vector3.new(0.9, 0.5, 0.4), 20.6, U + 2.25, 4, Color3.fromRGB(30, 30, 32))
+	label(clock, Enum.NormalId.Back, "03:13", Color3.fromRGB(255, 50, 40), Enum.Font.Code) -- faces the bed
+	hp("BedroomRug", Vector3.new(5, 0.1, 3.4), 12.2, U + 0.05, 10, Color3.fromRGB(110, 44, 40), { Material = Enum.Material.Fabric })
+	hp("Wardrobe", Vector3.new(1.8, 7, 4), 9.1, U + 3.5, 13.6, Color3.fromRGB(70, 50, 36), { Material = Enum.Material.Wood })
+	hp("WardrobeGap", Vector3.new(0.05, 6.6, 0.15), 10.02, U + 3.5, 13.6, Color3.fromRGB(5, 5, 6), no) -- the door stands ajar
+	frame("BedroomPicture", 21.75, U + 5.5, 11, 2.4, 1.8, "X", Color3.fromRGB(56, 64, 74))
+	-- FLESH MASS: something breathes under the bed; exorcism with candles around the rug.
+	local under = sign(hp("UnderBedGlow", Vector3.new(3.8, 0.1, 6.6), 17.5, U + 0.08, 7.6, Color3.fromRGB(150, 20, 20), { Material = Enum.Material.Neon, Transparency = 0.55, CanCollide = false }), "heavy")
+	light(under, "PointLight", { Range = 9, Brightness = 0.8, Color = Color3.fromRGB(255, 40, 30), Enabled = false })
+	station(hp("RitualBook", Vector3.new(0.8, 0.15, 1.1), 12.2, U + 0.12, 10, Color3.fromRGB(60, 20, 20), no), "heavy", "Ritual book", Vector3.new(12.2, U + 3, 13))
+	for k = 0, 4 do
+		local a = math.rad(k * 72)
+		local cx, cz = 12.2 + math.cos(a) * 1.8, 10 + math.sin(a) * 1.4
+		hp("Candle", Vector3.new(0.3, 0.7, 0.3), cx, U + 0.35, cz, Color3.fromRGB(225, 215, 190), no)
+		local flame = done(hp("CandleFlame", Vector3.new(0.15, 0.25, 0.15), cx, U + 0.83, cz, Color3.fromRGB(255, 170, 60), { Material = Enum.Material.Neon, CanCollide = false }), "heavy")
+		light(flame, "PointLight", { Range = 6, Brightness = 0.8, Color = Color3.fromRGB(255, 170, 90), Enabled = false })
+	end
+	-- MIMIC: the white-noise machine on the dresser.
+	hp("Dresser", Vector3.new(1.6, 3, 3), 9, U + 1.5, 6, Color3.fromRGB(82, 58, 40), { Material = Enum.Material.Wood })
+	station(hp("NoiseMachine", Vector3.new(0.9, 0.5, 0.9), 9, U + 3.25, 5.5, Color3.fromRGB(40, 40, 44)), "beeper", "White-noise machine", Vector3.new(11.5, U + 3, 5.5))
+	local noiseOn = done(hp("NoiseMachineLight", Vector3.new(0.5, 0.06, 0.5), 9, U + 3.52, 5.5, Color3.fromRGB(90, 170, 255), { Material = Enum.Material.Neon, CanCollide = false }), "beeper")
+	light(noiseOn, "PointLight", { Range = 5, Brightness = 0.6, Color = Color3.fromRGB(90, 170, 255), Enabled = false })
+	-- Decoy: garlic over the headboard.
+	station(hp("GarlicHook", Vector3.new(0.4, 0.4, 0.2), 17.5, U + 3.8, 3.4, Color3.fromRGB(120, 110, 90), no), "garlic", "Hook over the bed", Vector3.new(17.5, U + 3, 9))
+	done(hp("Garlic", Vector3.new(1.6, 0.9, 0.5), 17.5, U + 3.2, 3.6, Color3.fromRGB(235, 228, 200), { CanCollide = false, Material = Enum.Material.Fabric }), "garlic")
+	noise(15, U + 1, 12)
+
+	-- Kids' room (x 22..30.4, z 3..17): small bed, a rocking chair, dolls on a shelf.
+	hp("KidsBed", Vector3.new(3, 1.6, 5.6), 25, U + 0.8, 6.4, Color3.fromRGB(150, 110, 140))
+	hp("KidsBlanket", Vector3.new(3.1, 0.3, 3.2), 25, U + 1.75, 7.6, Color3.fromRGB(190, 150, 90), { Material = Enum.Material.Fabric })
+	-- The rocking chair rocks by itself (client: GM_Rock rotates the model about RockPivot).
+	local chair = Instance.new("Model")
+	chair.Name = "RockingChair"
+	chair.Parent = f
+	local wood = Color3.fromRGB(96, 70, 48)
+	part(chair, "Seat", Vector3.new(2.2, 0.3, 2.2), h * CFrame.new(28, U + 1.4, 13.5), wood, { Material = Enum.Material.Wood })
+	part(chair, "Back", Vector3.new(2.2, 3, 0.3), h * CFrame.new(28, U + 3, 14.6), wood, { Material = Enum.Material.Wood, CanCollide = false })
+	for _, x in { 27.1, 28.9 } do
+		part(chair, "Runner", Vector3.new(0.2, 0.3, 2.8), h * CFrame.new(x, U + 0.3, 13.8), Color3.fromRGB(80, 58, 40), no)
+		part(chair, "Leg", Vector3.new(0.2, 1.1, 0.2), h * CFrame.new(x, U + 0.85, 13.8), Color3.fromRGB(80, 58, 40), no)
+	end
+	chair.PrimaryPart = chair:FindFirstChild("Seat") :: BasePart
+	chair:SetAttribute("RockPivot", h * CFrame.new(28, U, 13.8))
+	chair:SetAttribute("RockBase", chair:GetPivot())
+	CollectionService:AddTag(chair, "GM_Rock")
+	hp("ToyBlock", Vector3.new(0.8, 0.8, 0.8), 25.5, U + 0.4, 11, Color3.fromRGB(200, 60, 50))
+	hp("ToyBlock", Vector3.new(0.8, 0.8, 0.8), 26.2, U + 0.4, 11.6, Color3.fromRGB(60, 120, 200))
+	hp("ToyBlock", Vector3.new(0.8, 0.8, 0.8), 25.8, U + 1.2, 11.2, Color3.fromRGB(230, 200, 60))
+	hp("DollShelf", Vector3.new(0.8, 0.2, 5), 22.6, U + 5, 11, Color3.fromRGB(96, 70, 48), { Material = Enum.Material.Wood })
+	-- Decoy: three dolls staring at the door; turning them to the wall does nothing.
+	station(hp("DollShelfFront", Vector3.new(0.1, 0.3, 5), 23, U + 5.1, 11, Color3.fromRGB(80, 58, 40), no), "dolls", "Doll shelf", Vector3.new(25.5, U + 3, 11))
+	for k = -1, 1 do
+		local z = 11 + k * 1.5
+		-- Facing the room (+X) until bought, then facing the wall.
+		undo(hp("Doll", Vector3.new(0.6, 1.2, 0.6), 22.7, U + 5.7, z, Color3.fromRGB(230, 220, 205), no), "dolls")
+		undo(hp("DollEyes", Vector3.new(0.05, 0.12, 0.4), 23.02, U + 6.05, z, Color3.fromRGB(10, 10, 12), { CanCollide = false, Material = Enum.Material.Neon }), "dolls")
+		done(hp("DollTurned", Vector3.new(0.6, 1.2, 0.6), 22.7, U + 5.7, z, Color3.fromRGB(200, 190, 175), no), "dolls")
+		done(hp("DollHair", Vector3.new(0.12, 0.7, 0.6), 23.02, U + 6, z, Color3.fromRGB(80, 50, 30), no), "dolls")
+	end
+	CollectionService:AddTag(bulb("KidsNightLight", 29.8, U + 1, 4, 7, 0.3, false), "GM_FlickerLamp")
+	noise(26, U + 2, 14)
+
+	-- Box room (x 33.8..38, z 3..17): sheets over furniture, boxes.
+	hp("SheetedChair", Vector3.new(2.2, 3.2, 2.2), 36, U + 1.6, 6, Color3.fromRGB(215, 212, 204), { Material = Enum.Material.Fabric })
+	hp("SheetedMirror", Vector3.new(0.6, 5, 2.6), 37.4, U + 2.5, 11, Color3.fromRGB(205, 202, 194), { Material = Enum.Material.Fabric })
+	for k = 0, 2 do
+		hp("Box", Vector3.new(1.8, 1.4, 1.8), 35, U + 0.7 + k * 1.4, 14.5, Color3.fromRGB(150, 120, 80 + k * 6), { Material = Enum.Material.Cardboard })
+	end
+	noise(36, U + 2, 9)
+
+	---------------------------------------------------------------- cellar (floor y -9.4, x 14..38, z 3..21)
+	slab("CellarFloor", 14, 38, 3, 21, B, Color3.fromRGB(60, 60, 58), { Material = Enum.Material.Concrete })
+	zWall("CellarWest", 14, 3, 21, {}, cellarC, B, 9)
+	zWall("CellarEast", 38, 3, 21, {}, cellarC, B, 9)
+	xWall("CellarSouth", 3, 14, 38, {}, cellarC, B, 9)
+	xWall("CellarNorth", 21, 14, 38, {}, cellarC, B, 9)
+	-- The boiler hums and glows; one bulb swings on its cord.
+	local boiler = hp("Boiler", Vector3.new(4, 3, 3), 17, B + 3, 6, Color3.fromRGB(70, 74, 76), { Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder }, CFrame.Angles(0, 0, math.rad(90)))
+	local burner = hp("BoilerGlow", Vector3.new(0.8, 0.5, 0.1), 17, B + 1.2, 4.45, Color3.fromRGB(255, 110, 40), { Material = Enum.Material.Neon, CanCollide = false })
+	light(burner, "PointLight", { Range = 8, Brightness = 0.7, Color = Color3.fromRGB(255, 110, 50) })
+	local hum = Instance.new("Sound")
+	hum.Name = "BoilerHum"
+	hum.SoundId = Sounds.Hum
+	hum.Volume = 0.3
+	hum.PlaybackSpeed = 0.6
+	hum.Looped = true
+	hum.RollOffMaxDistance = 30
+	hum.Playing = true
+	hum.Parent = boiler
+	local cord = hp("BulbCord", Vector3.new(0.06, 2, 0.06), 25, B + 7.6, 12, Color3.fromRGB(30, 30, 30), no)
+	local cellarBulb = bulb("CellarBulb", 25, B + 6.4, 12, 16, 0.45, true)
+	for _, p in { cellarBulb, cord } do
+		p:SetAttribute("SwingPivot", h * CFrame.new(25, B + 8.6, 12))
+		p:SetAttribute("SwingBase", p.CFrame)
+	end
+	CollectionService:AddTag(cellarBulb, "GM_Swing")
+	CollectionService:AddTag(cord, "GM_Swing")
+	for k = 0, 2 do
+		hp("Shelf", Vector3.new(8, 0.2, 1.4), 22, B + 1.5 + k * 2, 20.2, Color3.fromRGB(80, 62, 44), { Material = Enum.Material.Wood })
+		for j = 0, 4 do
+			hp("Jar", Vector3.new(0.6, 0.9, 0.6), 18.8 + j * 1.6, B + 2.05 + k * 2, 20.2, Color3.fromRGB(120 + j * 12, 110, 60 + k * 30), { Material = Enum.Material.Glass, Transparency = 0.3, CanCollide = false })
+		end
+	end
+	hp("WashingMachine", Vector3.new(2.4, 3, 2.4), 22, B + 1.5, 4.4, Color3.fromRGB(200, 200, 196))
+	hp("OldChest", Vector3.new(3, 2, 1.8), 30, B + 1, 19.6, Color3.fromRGB(70, 50, 34), { Material = Enum.Material.Wood })
+	local puddle = hp("Puddle", Vector3.new(3, 0.05, 2.4), 29, B + 0.03, 9, Color3.fromRGB(20, 22, 24), { Material = Enum.Material.Glass, Reflectance = 0.3, CanCollide = false })
+	local drip = Instance.new("Sound")
+	drip.Name = "Drip"
+	drip.SoundId = Sounds.Drip
+	drip.Volume = 0.45
+	drip.Looped = true
+	drip.RollOffMaxDistance = 34
+	drip.Playing = true
+	drip.Parent = puddle
+	-- Decoy: the fuse box; resetting it does nothing against what is in the house.
+	station(hp("FuseBox", Vector3.new(0.5, 2.2, 1.6), 14.45, B + 5, 12, Color3.fromRGB(110, 114, 110), { Material = Enum.Material.DiamondPlate }), "fuses", "Fuse box", Vector3.new(17, B + 3, 12))
+	done(hp("FuseLamp", Vector3.new(0.05, 0.3, 0.3), 14.72, B + 5.6, 12.5, Color3.fromRGB(80, 255, 120), { Material = Enum.Material.Neon, CanCollide = false }), "fuses")
+	-- Decoy: holy water on the cellar stairs.
+	station(hp("HolyWater", Vector3.new(0.5, 0.8, 0.5), 37, B + 0.4, 20, Color3.fromRGB(170, 190, 220), { Material = Enum.Material.Glass, Transparency = 0.2 }), "holywater", "Bottle of holy water", Vector3.new(35, B + 3, 19.5))
+	done(hp("WetStep", Vector3.new(3.2, 0.03, 2), 35.9, B + 0.02, 19.6, Color3.fromRGB(40, 50, 70), { CanCollide = false, Reflectance = 0.3 }), "holywater")
+	noise(30, B + 2, 15)
+	noise(18, B + 2, 18)
 
 	---------------------------------------------------------------- scare stage (below)
 	-- A closed black room far below the house; HomeNight puts the true forms of

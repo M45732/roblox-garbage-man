@@ -107,4 +107,10 @@ Details: [ZEITABLAUF.md](ZEITABLAUF.md). Uhr, Zeitraffer und Wochentage sind noc
 | V13 | **Mondlicht** (Build 29): Die Nacht steht auf 03:00, der Mond etwa 45° hoch und groß am Himmel, mit kaltem, bläulichem Licht und langen Schatten. In der Dämmerung ist das Licht warm-orange. |
 | V14 | **Bewohner bewegen sich** (Build 30): Sitzende schauen sich um und heben ab und zu einen Arm, Stehende gehen in der Küche hin und her. Die falschen Bewohner (Schatten, Starrender, Zwillinge) bleiben steif, das ist Teil des Hinweises. |
 | V15 | **Passanten ohne Kopf, aber mit Gesicht** (Build 32): Ursache war ein Fehler beim Einblenden. `setAlpha` übersprang Schritte unter 0,01, deshalb blieben die Figuren auf einer Rest-Transparency (z. B. 0,001) statt auf genau 0 stehen. Beim Dynamic Head der Standardfigur macht schon dieser Rest die Haut durchsichtig, nur das aufgemalte Gesicht blieb sichtbar. Jetzt werden 0 und 1 immer genau gesetzt. Die Umwege aus Build 30 (Ersatzkopf) und Build 31 (Kopf nur an/aus, Gesichtstextur weg) sind wieder entfernt; das Geistermädchen ist unverändert. |
+| V16 | **Geräteleiste** (Build 33): eigene Leiste statt Roblox-Rucksack, 3 Plätze (Platz 1 Taschenlampe). Scanner wählt man am Spind im Depot aus; der Utility Belt ($50) gibt +1 Platz. |
+| V17 | **Batterie pro Gerät und pro Spieler:** Batteriesymbol mit 3 Zellen (grün/gelb/rot, leer = grau). Scanner: 1 Zelle pro Scan. Taschenlampe: Akku in Dritteln, die letzte Zelle blinkt. |
+| V18 | **Untertitel:** Schalter (C), Standard aus. Alltagsgeräusche ohne Text. Wichtige Hinweise sind immer zu sehen. |
+| V19 | **Mobiles HUD:** kompakt bei kleiner Höhe oder Touch ohne Tastatur; Ziel zum Aufklappen antippen. |
+| V20 | **Zuhause: zwei Etagen und Keller**, gruseliger (schwache flackernde Birnen, Geräusche aus anderen Räumen, Schaukelstuhl, schwingende Birne, Tropfen). Ankunft an der Haustür, Bett oben. 150 s. |
+| V21 | **Kaufen zuhause ist nicht offensichtlich:** alle Stationen jede Nacht kaufbar, dazu 5 Lockvögel ohne Wirkung. Die Liste zeigt nur Anzeichen; was hilft, steht in den Akten am PC. Rückmeldung nach dem Kauf ist neutral. |
 
